@@ -88,6 +88,19 @@ can be turned off in the app (`Sound nudge`).
 A **Calming music** button on the phone starts a quiet ambient loop whenever you
 want. The automatic prompt (after repeated distraction) starts the same player.
 
+## Fast path (no LLM)
+
+Two facts do not need judgement, so they bypass the model and show in about a
+second instead of 8:
+
+| Fact | Detection | Shows in |
+| --- | --- | --- |
+| A second person is in frame | MediaPipe face count >= 2 for 1 s | ~1 s |
+| Phone picked up / shaken | accelerometer spikes on the phone | ~0.1 s |
+
+When the evidence stops they release immediately (second person is held 3 s so
+it does not flicker). Everything else still goes through the LLM.
+
 ## Two layers of safety
 
 1. **Deterministic hint.** Before asking the model, the code computes a

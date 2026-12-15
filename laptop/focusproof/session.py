@@ -70,6 +70,8 @@ class Session:
     nudge: bool = False
     nudge_kind: str = ""
     nudge_at: float = 0.0
+    # Fast-path overrides (second person, pickup) that bypass the LLM.
+    instant: object | None = None
 
     def elapsed(self, now: float | None = None) -> float:
         if self.started_at is None:

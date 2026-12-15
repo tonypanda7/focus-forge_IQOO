@@ -33,6 +33,7 @@ from .vision import FaceAnalyzer
 from .drift import suggest_break
 from .intent import IntentCombiner, OrbState
 from .llm_judge import DEFAULT_MODEL, LlmJudge
+from .instant import InstantOverrides
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -50,6 +51,9 @@ LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "6"))
 
 
 def _attach_judge(session) -> None:
+    # The fast-path overrides run even without an LLM: a second person or a
+    # picked-up phone is a fact, not a judgement.
+    session.instant = InstantOverrides()
     if not LLM_ENABLED:
         session.judge = None
         session.intent = None
@@ -142,6 +146,11 @@ async def meta() -> dict:
     }
 
 
+def _now_elapsed(s) -> float:
+    """Session-relative seconds, matching the timestamps fed to the overrides."""
+    return s.elapsed()
+
+
 def _decide_state(s, snap=None) -> tuple[str, str, str]:
     """Single source of truth for (state, reason, label).
 
@@ -150,6 +159,12 @@ def _decide_state(s, snap=None) -> tuple[str, str, str]:
     conservative: never turn red on the old rules alone, because that is what
     made a timeout look like distraction.
     """
+    instant_reason = s.instant.active(_now_elapsed(s)) if s.instant is not None else None
+    if instant_reason:
+        # Unambiguous facts bypass the model entirely and show at once.
+        label = "focused" if snap is None else snap.label.value
+        return "distracted", instant_reason, label
+
     judge_ok = bool(s.intent is not None and s.last_verdict.get("ok"))
     judge_failed = bool(s.intent is not None and s.last_verdict and not s.last_verdict.get("ok"))
     # Judge attached but has not spoken yet (the first window is still filling).
@@ -309,8 +324,11 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
             s.judge.set_mode(s.cfg.mode.key)
             s.log(t, "judge", f"LLM judging every {LLM_INTERVAL_S:.0f}s ({LLM_MODEL})")
     elif kind == "pickup":
-        # Immediate, no debounce (PRD section 5).
+        # Immediate, no debounce (PRD section 5). This is a fact, so it bypasses
+        # the LLM and holds the orb red briefly (see InstantOverrides).
         snap = s.engine.tick(s.elapsed(), Observation(picked_up=True))
+        if s.instant is not None:
+            s.instant.on_pickup(t)
         s.log(t, "pickup", "Phone picked up")
         await ws.send_text(json.dumps(_state_payload(s, snap)))
     elif kind == "call":
@@ -394,6 +412,11 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
         s.judge.feed(res.obs, t, gaze_on_work, head_turned)
         if s.judge.due() and not s.judge_busy and not s.engine.paused:
             _kick_judge(s, t, res)
+
+    # Fast path: a second person in frame is acted on every frame, in ~1 s,
+    # without waiting for the next LLM judgement.
+    if s.instant is not None and not s.engine.paused:
+        s.instant.observe_faces(t, int(getattr(res.obs, "faces", 1) or 1))
 
     # One shared decision function keeps the orb identical for the phone,
     # the dashboard and the timeline.

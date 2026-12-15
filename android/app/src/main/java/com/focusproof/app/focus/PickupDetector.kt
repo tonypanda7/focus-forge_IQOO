@@ -34,6 +34,8 @@ class PickupDetector(
     private var hasGravity = false
     private var baseline: FloatArray? = null
     private var lastFire = 0L
+    private var shakeWindowStart = 0L
+    private var shakeCount = 0
 
     /** Only report while a session is running and not paused for a call/break. */
     @Volatile var armed: Boolean = false
@@ -103,8 +105,21 @@ class PickupDetector(
         val tiltCos = cosine.coerceIn(-1f, 1f)
         val tilted = tiltCos < TILT_COS_THRESHOLD // > ~25 degrees from rest
 
-        val moved = abs(magnitude - 1f) > MOVEMENT_THRESHOLD || linear > MOVEMENT_THRESHOLD
+        // Shaking = several strong linear spikes in a short window. A single
+        // bump or a page turn does not reach this; continuous shaking does
+        // within a fraction of a second.
+        if (linear >= SHAKE_SPIKE_G) {
+            if (now - shakeWindowStart > SHAKE_WINDOW_MS) {
+                shakeWindowStart = now
+                shakeCount = 0
+            }
+            shakeCount++
+        } else if (now - shakeWindowStart > SHAKE_WINDOW_MS) {
+            shakeCount = 0
+        }
+        val shaking = shakeCount >= SHAKE_SPIKES
 
+        val moved = abs(magnitude - 1f) > MOVEMENT_THRESHOLD || linear > MOVEMENT_THRESHOLD || shaking
         if (!armed || !(moved || tilted)) return
         if (now - lastFire < DEBOUNCE_MS) return
         lastFire = now
@@ -119,6 +134,12 @@ class PickupDetector(
 
         /** cos(25°) — a tilt of 25 degrees from the resting pose is a pickup. */
         private const val TILT_COS_THRESHOLD = 0.906f
-        private const val DEBOUNCE_MS = 4000L
+        /** A single strong linear spike during shaking, in g (0.25 g). */
+        private const val SHAKE_SPIKE_G = 0.25f
+        /** Spikes needed within [SHAKE_WINDOW_MS] to call it shaking. */
+        private const val SHAKE_SPIKES = 4
+        private const val SHAKE_WINDOW_MS = 1200L
+        /** Cooldown between reports, so shaking does not spam the laptop. */
+        private const val DEBOUNCE_MS = 3000L
     }
 }
