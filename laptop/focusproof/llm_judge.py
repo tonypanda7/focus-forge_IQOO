@@ -123,7 +123,7 @@ class Window:
         # not trip this, so require most of the window to be moving, not a bit.
         if self.head_motion_high_pct >= 70:
             return "distracted (moving around a lot; dancing/moving)"
-        if self.head_motion_avg >= 0.45 and self.head_motion_high_pct >= 50 and self.gaze_on_work_pct < 50:
+        if self.head_motion_avg >= 0.7 and self.head_motion_high_pct >= 50 and self.gaze_on_work_pct < 50:
             return "distracted (moving around a lot; dancing/moving)"
         talking = self.mouth_changes >= 6 or self.mouth_active_pct >= 40
         if talking and self.hand_extended_pct >= 25:

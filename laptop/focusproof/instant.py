@@ -32,10 +32,12 @@ class InstantConfig:
     pickup_hold_s: float = 6.0
     # Sustained body movement (dancing, swaying, jumping) that must hold this
     # long before it counts, and how long it keeps the orb red afterwards.
-    motion_s: float = 2.0
+    motion_s: float = 3.0
     motion_hold_s: float = 3.0
-    # Per-frame movement (0..1) above this counts as "moving a lot".
-    motion_threshold: float = 0.45
+    # Per-frame movement (0..1) above this counts as "moving a lot". With the
+    # vision layer's scaling, 0.75 is roughly a quarter of the frame per frame:
+    # real dancing, not the small shifts of reading or shifting posture.
+    motion_threshold: float = 0.75
 
 
 class InstantOverrides:

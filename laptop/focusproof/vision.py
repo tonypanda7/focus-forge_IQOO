@@ -152,7 +152,9 @@ class FaceAnalyzer:
         if self._last_face_c is not None:
             dx = cx - self._last_face_c[0]
             dy = cy - self._last_face_c[1]
-            obs.head_motion = float(min(1.0, np.hypot(dx, dy) * 12))
+            # Scale so a head moving ~1/8 of the frame width reads ~0.5:
+            # small shifts while reading stay near 0, real dancing reaches 1.
+            obs.head_motion = float(min(1.0, np.hypot(dx, dy) * 4.0))
         self._last_face_c = (cx, cy)
         obs.head_bbox = bbox
         # Hand/gesture signals (every other frame, to keep the frame loop fast).

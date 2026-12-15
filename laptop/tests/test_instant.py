@@ -72,9 +72,15 @@ def _feed_motion(o: InstantOverrides, value: float, seconds: float, step: float 
 
 def test_dancing_goes_red_quickly():
     o = InstantOverrides()
-    fired = _feed_motion(o, 0.7, 6.0)
+    fired = _feed_motion(o, 0.95, 8.0)
     assert fired is not None
-    assert fired <= 2.5, f"dancing took {fired}s, want ~2s"
+    assert fired <= 4.0, f"dancing took {fired}s, want ~3s"
+
+
+def test_normal_posture_shift_is_not_dancing():
+    # Moving ~50 px/frame at 480 wide reads ~0.42: a big posture shift, not dancing.
+    o = InstantOverrides()
+    assert _feed_motion(o, 0.42, 10.0) is None
 
 
 def test_reading_is_not_dancing():
@@ -95,5 +101,5 @@ def test_brief_shake_is_not_dancing():
 
 def test_motion_reason_text():
     o = InstantOverrides()
-    _feed_motion(o, 0.7, 4.0)
-    assert o.active(2.2) == "Moving around a lot"
+    _feed_motion(o, 0.95, 5.0)
+    assert o.active(3.2) == "Moving around a lot"
