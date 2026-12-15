@@ -27,6 +27,15 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 # studying/thinking/distracted cases (gemma misread a brief face-absence as
 # distraction). ~4 s per call leaves headroom under the 10 s cadence.
 DEFAULT_MODEL = "llama3.2:3b"
+
+# Keep the model resident so every judgement is the warm ~2 s, not a 10 s
+# reload. Ollama unloads unused models; this pins it for the session.
+KEEP_ALIVE = "30m"
+
+# A blink lasts ~0.1-0.4 s; only count closure lasting longer than this.
+CLOSED_DEBOUNCE_S = 0.5
+# "Eyes closed for a long time" (checked out / drowsy), not a blink or a blink-run.
+EYES_CLOSED_LONG_S = 30.0
 ALLOWED_VERDICTS = {"studying", "thinking", "distracted"}
 
 # What a window of observations looks like to the judge.
@@ -120,8 +129,8 @@ class Window:
         if talking and self.hand_extended_pct >= 25:
             return "distracted (talking and gesturing toward someone)"
         # Eyes closed for a long time is drowsy/checked out, not thinking.
-        if self.longest_eyes_closed_s >= 8:
-            return "distracted (eyes closed too long; drowsy)"
+        if self.longest_eyes_closed_s >= EYES_CLOSED_LONG_S:
+            return "distracted (eyes closed a long time; drowsy)"
         if self.picked_up:
             return "distracted (phone picked up)"
         if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
@@ -141,7 +150,7 @@ class Window:
 
     def nudge(self) -> str | None:
         """Which gentle beep nudge (if any) this window calls for."""
-        if self.longest_eyes_closed_s >= 8:
+        if self.longest_eyes_closed_s >= EYES_CLOSED_LONG_S:
             return "drowsy"
         if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
             return "blank"
@@ -159,21 +168,59 @@ class Verdict:
 
 
 def _extract_json(text: str) -> dict | None:
-    """Models like to wrap JSON in prose; take the first balanced object."""
+    """Models like to wrap JSON in prose; take the first balanced object.
+
+    Also tolerates a reply truncated mid-string (small `num_predict`): we close
+    the open quote/braces so a nearly-complete answer is not thrown away, and
+    fall back to a regex for the key fields.
+    """
     start = text.find("{")
     while start != -1:
         depth = 0
+        in_str = False
+        esc = False
         for i in range(start, len(text)):
-            if text[i] == "{":
+            c = text[i]
+            if in_str:
+                if esc:
+                    esc = False
+                elif c == "\\":
+                    esc = True
+                elif c == '"':
+                    in_str = False
+                continue
+            if c == '"':
+                in_str = True
+            elif c == "{":
                 depth += 1
-            elif text[i] == "}":
+            elif c == "}":
                 depth -= 1
                 if depth == 0:
                     try:
                         return json.loads(text[start : i + 1])
                     except json.JSONDecodeError:
                         break
+        # Truncated: close the string and braces and try again.
+        candidate = text[start:]
+        if in_str:
+            candidate += '"'
+        candidate += "}" * max(1, depth)
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            pass
         start = text.find("{", start + 1)
+
+    # Last resort: pull the fields we need with regex from a chopped reply.
+    verdict = re.search(r'"verdict"\s*:\s*"(studying|thinking|distracted)"', text)
+    if verdict:
+        conf = re.search(r'"confidence"\s*:\s*([0-9.]+)', text)
+        why = re.search(r'"why"\s*:\s*"([^"]*)"?', text)
+        return {
+            "verdict": verdict.group(1),
+            "confidence": conf.group(1) if conf else "0.5",
+            "why": why.group(1) if why else "",
+        }
     return None
 
 
@@ -206,6 +253,7 @@ class LlmJudge:
         self._mode = "screen"
         self._closed_started: float | None = None
         self._longest_closed = 0.0
+        self._current_closed = 0.0
         self._hand_face = 0
         self._hand_work = 0
         self._hand_ext = 0
@@ -231,12 +279,18 @@ class LlmJudge:
         if head_turned:
             self._turned += 1
         if obs.face and obs.ear < 0.19:
-            self._closed += 1
+            # Blink filter: a blink lasts ~0.1-0.4 s. Only treat closure as
+            # real once it has lasted CLOSED_DEBOUNCE_S, so blinks never count.
             if self._closed_started is None:
                 self._closed_started = t
-            self._longest_closed = max(self._longest_closed, t - self._closed_started)
+            # Track continuous closure across windows (not capped by window size).
+            self._current_closed = t - self._closed_started
+            if self._current_closed >= CLOSED_DEBOUNCE_S:
+                self._closed += 1
+                self._longest_closed = max(self._longest_closed, self._current_closed)
         else:
             self._closed_started = None
+            self._current_closed = 0.0
         self._max_faces = max(self._max_faces, getattr(obs, "faces", 1))
         # Jaw open<->close transitions and total open time are the speaking cue.
         mouth = getattr(obs, "mouth_open", 0.0)
@@ -285,7 +339,7 @@ class LlmJudge:
             hand_extended_pct=100.0 * self._hand_ext / n,
             hand_movement_avg=self._hand_motion_sum / n,
             mouth_active_pct=100.0 * self._mouth_open_frames / n,
-            longest_eyes_closed_s=self._longest_closed,
+            longest_eyes_closed_s=max(self._longest_closed, self._current_closed),
             head_motion_avg=self._head_motion_sum / n,
             head_motion_high_pct=100.0 * self._head_motion_high / n,
             largest_face_move=self._head_motion_max,
@@ -295,10 +349,14 @@ class LlmJudge:
         return (time.monotonic() - self._window_start) >= self.interval_s and self._frames > 0
 
     def judge(self) -> Verdict:
-        """Classify the window, then reset it."""
+        """Classify the window, then start a fresh one.
+
+        The window is reset *after* inference: resetting first would throw away
+        the seconds spent thinking, adding ~2-3 s to every cycle.
+        """
         win = self.window()
-        self._reset()
         if not self.available:
+            self._reset()
             return Verdict(ok=False, raw="ollama unavailable")
 
         prompt = SYSTEM_PROMPT.replace("{signals}", win.as_prompt()).replace("{hint}", win.hint())
@@ -307,7 +365,8 @@ class LlmJudge:
                 "model": self.model,
                 "prompt": prompt,
                 "stream": False,
-                "options": {"temperature": 0.0, "num_predict": 48, "num_ctx": 1024},
+                "keep_alive": KEEP_ALIVE,
+                "options": {"temperature": 0.0, "num_predict": 32, "num_ctx": 1024},
             }
         ).encode()
         req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
@@ -316,11 +375,13 @@ class LlmJudge:
                 text = json.loads(resp.read()).get("response", "")
         except Exception as exc:  # timeouts, ollama not running, model missing
             self.last = Verdict(ok=False, raw=f"error: {exc}", at=time.monotonic())
+            self._reset()
             return self.last
 
         data = _extract_json(text)
         if not data or data.get("verdict") not in ALLOWED_VERDICTS:
             self.last = Verdict(ok=False, raw=text.strip()[:120], at=time.monotonic())
+            self._reset()
             return self.last
 
         try:
@@ -345,6 +406,7 @@ class LlmJudge:
             at=time.monotonic(),
             ok=True,
         )
+        self._reset()
         return self.last
 
     def _reset(self) -> None:
@@ -358,8 +420,10 @@ class LlmJudge:
         self._mouth_open_frames = 0
         self._longest_away = 0.0
         self._picked_up = False
-        self._closed_started = None
-        self._longest_closed = 0.0
+        # Do NOT reset _closed_started / _current_closed: closing the eyes is a
+        # continuous physical state. Resetting it every window would cap the
+        # measurable duration at the window size and miss a 30 s closure.
+        self._longest_closed = 0.0  # peak within the *next* window only
         self._hand_face = 0
         self._hand_work = 0
         self._hand_ext = 0
@@ -368,6 +432,32 @@ class LlmJudge:
         self._head_motion_high = 0
         self._head_motion_max = 0.0
         self._window_start = time.monotonic()
+
+    def warm(self) -> None:
+        """Load the model and prime its prompt cache with the real prompt.
+
+        The first couple of calls with a large system prompt take ~8-11 s while
+        Ollama processes and caches it; after that they drop to ~2 s. Warming
+        with the actual prompt (not a dummy string) makes the first verdict fast.
+        """
+        sample = Window(frames=30, seconds=6, face_pct=95, gaze_on_work_pct=50, max_faces=1)
+        prompt = SYSTEM_PROMPT.replace("{signals}", sample.as_prompt()).replace("{hint}", sample.hint())
+        for _ in range(2):  # two passes: first fills the cache, second confirms it
+            body = json.dumps(
+                {
+                    "model": self.model,
+                    "prompt": prompt,
+                    "stream": False,
+                    "keep_alive": KEEP_ALIVE,
+                    "options": {"num_predict": 32, "num_ctx": 1024},
+                }
+            ).encode()
+            req = urllib.request.Request(self.url, data=body, headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    r.read()
+            except Exception:
+                return
 
     def _probe(self) -> bool:
         """True if Ollama is reachable and the model is present."""

@@ -41,8 +41,8 @@ FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `FOCUSPROOF_LLM` | `1` | `0` disables the LLM |
-| `FOCUSPROOF_LLM_MODEL` | `qwen2.5:7b-instruct-q4_K_M` | any Ollama model |
-| `FOCUSPROOF_LLM_INTERVAL` | `15` | seconds between judgements |
+| `FOCUSPROOF_LLM_MODEL` | `llama3.2:3b` | any Ollama model |
+| `FOCUSPROOF_LLM_INTERVAL` | `6` | seconds between judgements (~8 s cycle on CPU) |
 
 ## What counts as what
 
@@ -55,8 +55,9 @@ FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
 | Reading a book / screen, looking down | studying | studying | 🔵 blue |
 | Glancing around while studying | studying | studying | 🔵 blue |
 | Looking away to think | thinking | thinking | 🔵 blue |
-| Eyes closed briefly | thinking | thinking | 🔵 blue |
-| Eyes closed a long time | distracted | distracted | 🔴 red + gentle beep |
+| **Blink** (eyes closed < 0.5 s) | studying | never flagged | 🔵 blue |
+| Eyes closed briefly (a few s) | thinking | thinking | 🔵 blue |
+| Eyes closed a long time (**30 s+**) | distracted | distracted | 🔴 red + gentle beep |
 | Staring blankly, eyes off work ≥ 12 s | distracted | distracted | 🔴 red + gentle beep |
 | Phone picked up | distracted | distracted | 🔴 red |
 | Dancing, swaying, shaking, singing with movement | distracted | distracted | 🔴 red |
@@ -109,9 +110,10 @@ calm verdicts. `studying` and `thinking` both keep the orb blue.
 - The LLM sees **numeric signals**, not pixels. That is fast and private, but it
   can't tell "someone walked past" from "someone is talking to you" beyond the
   face count and jaw movement.
-- The default is **qwen2.5 7B** (~11 s per judgement on CPU), so the cadence is
-  **15 s** and the timeout is 45 s. Frames keep flowing at 5 fps because the
-  judge runs on a worker thread.
+- The default is **llama3.2 3B**: ~2 s inference on CPU, and with the 6 s window
+  a state update lands about every **8 s**. Frames keep flowing at 5 fps because
+  the judge runs on a worker thread. The model is pinned with `keep_alive=30m`
+  so it is never evicted between calls.
 - If the model times out or returns garbled text, the system **never turns red
   or beeps** on the rules alone — it holds the last calm state until the judge
   speaks again.

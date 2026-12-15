@@ -63,9 +63,17 @@ def test_brief_eyes_closed_is_thinking():
 
 
 def test_long_eyes_closed_is_drowsy_nudge():
-    w = win(eyes_closed_pct=70, longest_eyes_closed_s=9, gaze_on_work_pct=10)
+    w = win(eyes_closed_pct=70, longest_eyes_closed_s=32, gaze_on_work_pct=10)
     assert verdict(w) == "distracted"
     assert w.nudge() == "drowsy"
+
+
+def test_brief_eyes_closed_is_never_drowsy():
+    """Blinks and short closures must never be flagged."""
+    for secs in (0.2, 0.5, 1.0, 2.0, 5.0):
+        w = win(eyes_closed_pct=10, longest_eyes_closed_s=secs, gaze_on_work_pct=50)
+        assert w.nudge() != "drowsy", f"{secs}s closure wrongly flagged"
+        assert verdict(w) != "distracted", f"{secs}s closure wrongly distracted"
 
 
 def test_blank_staring_is_nudge():

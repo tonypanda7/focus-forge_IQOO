@@ -47,7 +47,7 @@ REASON_PICKED_UP = "Phone picked up"
 NO_FACE_S = 5.0
 HEAD_TURNED_S = 5.0
 EYES_OFF_S = 5.0
-EYES_CLOSED_S = 3.0
+EYES_CLOSED_S = 30.0  # a blink or short blink-run must never count
 RETURN_S = 2.0  # back to blue after 2 s of normal behaviour
 HEAD_TURN_LIMIT_DEG = 30.0
 

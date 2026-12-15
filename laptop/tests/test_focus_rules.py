@@ -54,13 +54,29 @@ def test_head_turned_needs_5s():
     assert snaps[-1].state is not State.FOCUSED
 
 
-def test_eyes_closed_fires_after_3s():
+def test_blinking_never_fires_eyes_closed():
     e = FocusEngine()
     e.start(0.0)
-    snaps = feed(e, CLOSED, 0.0, 2.9)
-    assert snaps[-1].label is Label.EYES_CLOSED
-    assert snaps[-1].state is State.FOCUSED
-    snaps = feed(e, CLOSED, 3.0, 1.0)
+    # Simulate blinking: closed for 0.2 s, open for 0.8 s, repeatedly.
+    t = 0.0
+    snaps = []
+    for _ in range(10):
+        for _ in range(2):  # ~0.2 s closed
+            snaps.append(e.tick(t, CLOSED)); t += 0.1
+        for _ in range(8):  # ~0.8 s open
+            snaps.append(e.tick(t, FOCUSED)); t += 0.1
+    # The per-frame label may read EYES_CLOSED during the blink; what matters is
+    # that the session never leaves the focused state and never says "Drowsy".
+    assert all(s.state is State.FOCUSED for s in snaps)
+    assert all(s.reason != "Drowsy" for s in snaps)
+
+
+def test_eyes_closed_long_fires_after_30s():
+    e = FocusEngine()
+    e.start(0.0)
+    snaps = feed(e, CLOSED, 0.0, 29.0, step=0.5)
+    assert snaps[-1].state is State.FOCUSED  # not yet 30 s
+    snaps = feed(e, CLOSED, 29.5, 2.0, step=0.5)
     assert snaps[-1].reason == "Drowsy"
 
 

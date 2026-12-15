@@ -46,7 +46,7 @@ _state = {"session": start_session(), "analyzer": None, "loop": None}
 # original threshold rules (useful if the model is slow on demo day).
 LLM_ENABLED = os.environ.get("FOCUSPROOF_LLM", "1") != "0"
 LLM_MODEL = os.environ.get("FOCUSPROOF_LLM_MODEL", DEFAULT_MODEL)
-LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "10"))
+LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "6"))
 
 
 def _attach_judge(session) -> None:
@@ -59,6 +59,21 @@ def _attach_judge(session) -> None:
     session.intent = IntentCombiner()
     print(f"[focusproof] LLM judge: {LLM_MODEL} every {LLM_INTERVAL_S:.0f}s "
           f"({'ready' if judge.available else 'model not found; rules fallback'})", flush=True)
+    # Warm the model in the background so the first verdict is not delayed by a
+    # 10 s cold start. Runs on the shared worker, never blocks frames.
+    if judge.available:
+        import asyncio
+
+        def warm() -> None:
+            try:
+                judge.warm()
+            except Exception:
+                pass
+
+        try:
+            asyncio.get_running_loop().run_in_executor(_executor(), warm)
+        except RuntimeError:
+            pass
 
 
 def _analyzer() -> FaceAnalyzer | None:
@@ -441,11 +456,13 @@ def _kick_judge(s, t: float, res) -> None:
     strong_cue = getattr(res.obs, "faces", 1) >= 2 or getattr(res.obs, "picked_up", False)
 
     def work() -> None:
+        started = time.monotonic()
         try:
             verdict = s.judge.judge()
         except Exception as exc:  # never let the judge kill the session
             verdict = None
             logger_print(f"judge error: {exc}")
+        took = time.monotonic() - started
         try:
             if verdict is not None and verdict.ok:
                 s.intent.on_verdict(verdict.verdict, verdict.confidence, verdict.why, strong_cue)
@@ -456,7 +473,7 @@ def _kick_judge(s, t: float, res) -> None:
                     "why": verdict.why,
                     "state": s.intent.state.value,
                 }
-                s.log(t, "judge", f"{verdict.verdict} ({verdict.confidence:.2f}) {verdict.why}")
+                s.log(t, "judge", f"{verdict.verdict} ({verdict.confidence:.2f}) {verdict.why} [{took:.1f}s]")
             elif verdict is not None:
                 # Model gave prose or failed: keep rules as the source of truth.
                 s.last_verdict = {"ok": False, "raw": verdict.raw}
