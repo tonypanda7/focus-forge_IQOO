@@ -46,7 +46,7 @@ Fastest repeat installs: Android 11+ → Developer options → Wireless debuggin
 3. Phone: Scan QR on the dashboard → Connect.
 4. Grant permissions on the setup screen. If one is greyed out:
    **App info → ⋮ → Allow restricted settings**.
-5. Pick timer + mode + goals → Calibrate 30 s → Start.
+5. Pick timer + mode + goals → Calibrate 5 s → Start.
 
 ## Troubleshooting
 

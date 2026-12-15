@@ -22,7 +22,7 @@ Matches PRD section 8. One operator on the laptop, one on the phone (you).
 | # | Do this on the phone | What to say / show on laptop |
 | - | -------------------- | ---------------------------- |
 | 1 | Timer = **5 min (short demo)**, goals: *Read chapter 4*, *Draft outline*; mode **Screen** | Configure, then Continue |
-| 2 | Calibrate: look at your work for 30 s | Dashboard shows the phone's webcam with markers |
+| 2 | Calibrate: look at your work for 5 s | Dashboard shows the phone's webcam with markers |
 | 3 | Try to open a **blocked app** (Instagram / YouTube) | Orb stays blue; the block overlay appears |
 | 4 | Read normally for ~10 s | Orb stays **deep blue**, `focused`, head angle steady |
 | 5 | Turn your head away, then move your eyes off | Dashboard reacts: label flips to **Looking away**, orb turns **amber → red** |
@@ -31,7 +31,7 @@ Matches PRD section 8. One operator on the laptop, one on the phone (you).
 | 8 | Receive a **call from a starred contact** (or use *Simulate starred call*) | Orb turns **purple**, reason *Call from starred contact*, session paused |
 | 9 | **Park a thought** ("buy batteries") | Appears in Parked thoughts on the dashboard |
 | 10 | Show the **drift suggestion** (dashboard "Drift pattern") if not already visible | "Focus usually drops around minute 31…" |
-| 11 | **Hold Cancel for 10 s** → report | Report shows focus %, goals, replay timeline; timeline logs *ended early* |
+| 11 | **Hold Cancel for 5 s** → report | Report shows focus %, goals, replay timeline; timeline logs *ended early*; there is only one end control (hold) |
 
 ## Say this in the video
 
