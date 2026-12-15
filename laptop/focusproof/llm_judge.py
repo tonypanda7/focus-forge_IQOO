@@ -35,7 +35,7 @@ KEEP_ALIVE = "30m"
 # A blink lasts ~0.1-0.4 s; only count closure lasting longer than this.
 CLOSED_DEBOUNCE_S = 0.5
 # "Eyes closed for a long time" (checked out / drowsy), not a blink or a blink-run.
-EYES_CLOSED_LONG_S = 30.0
+EYES_CLOSED_LONG_S = 10.0
 ALLOWED_VERDICTS = {"studying", "thinking", "distracted"}
 
 # What a window of observations looks like to the judge.
@@ -49,9 +49,8 @@ KEY RULES:
   gesturing at your own page) = THINKING, not distraction.
 - Talking WITH someone (a second face, or gesturing out toward a person) =
   DISTRACTED.
-- Eyes closed briefly, looking away, or a hand on the chin = THINKING.
-- Eyes closed for a long time, or staring blankly with eyes off work for a long
-  time = DISTRACTED (drowsy or checked out).
+- Looking away, or a hand on the chin = THINKING.
+- Staring blankly with eyes off work for a long time = DISTRACTED (checked out).
 - Lots of head/body movement (dancing, swaying, singing with movement, shaking,
   nodding hard, fidgeting a lot) = DISTRACTED. Studying is mostly still.
 
@@ -60,7 +59,7 @@ Confirm or correct the suggestion.
 Reply with a JSON object that has exactly three keys:
 - "verdict": ONE word, either studying or thinking or distracted
 - "confidence": a number from 0 to 1
-- "why": at most 6 words
+- "why": at most 6 words, naming the MAIN signal only. Do not mention the eyes.
 
 Pick ONE word for verdict. Do not write the options list into the answer.
 You MUST reply in English."""
@@ -97,8 +96,7 @@ class Window:
         return (
             f"mode={self.mode}; seconds={self.seconds:.0f}; frames={self.frames}; "
             f"face_present={self.face_pct:.0f}%; eyes_on_work={self.gaze_on_work_pct:.0f}%; "
-            f"head_turned={self.head_turned_pct:.0f}%; eyes_closed={self.eyes_closed_pct:.0f}% "
-            f"(longest_closed={self.longest_eyes_closed_s:.0f}s); "
+            f"head_turned={self.head_turned_pct:.0f}%; "
             f"max_faces={self.max_faces}; mouth_movement={self.mouth_changes}; "
             f"mouth_open={self.mouth_active_pct:.0f}%; "
             f"hand_near_face={self.hand_near_face_pct:.0f}%; "
@@ -130,15 +128,25 @@ class Window:
             return "distracted (talking and gesturing toward someone)"
         # Eyes closed for a long time is drowsy/checked out, not thinking.
         if self.longest_eyes_closed_s >= EYES_CLOSED_LONG_S:
-            return "distracted (eyes closed a long time; drowsy)"
+            return "sleeping (eyes closed over 10s)"
         if self.picked_up:
             return "distracted (phone picked up)"
         if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
             return "distracted (blank staring for a long time)"
-        # Self-talk while solving: mouth moving but eyes/face engage the work.
+        # Talking: self-talk is accompanied by engagement with the work (eyes
+        # on it, or a hand on the page/chin). Talking with no work evidence for
+        # a whole window is more likely a conversation, so it counts as
+        # distraction; the AI still makes the final call.
         if talking:
-            if self.gaze_on_work_pct >= 15 or self.hand_near_face_pct >= 10 or self.hand_near_work_pct >= 10:
+            engaged = (
+                self.gaze_on_work_pct >= 15
+                or self.hand_near_face_pct >= 10
+                or self.hand_near_work_pct >= 10
+            )
+            if engaged:
                 return "thinking (talking to self while working it out)"
+            if self.mouth_active_pct >= 45 or self.mouth_changes >= 8:
+                return "distracted (talking, not looking at the work)"
             return "thinking (talking quietly; likely self-talk)"
         if self.face_pct < 30:
             return "thinking (face not visible; briefly left desk)"
@@ -151,7 +159,7 @@ class Window:
     def nudge(self) -> str | None:
         """Which gentle beep nudge (if any) this window calls for."""
         if self.longest_eyes_closed_s >= EYES_CLOSED_LONG_S:
-            return "drowsy"
+            return "sleeping"
         if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
             return "blank"
         return None

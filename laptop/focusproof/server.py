@@ -417,8 +417,9 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     # Fast path: a second person in frame is acted on every frame, in ~1 s,
     # without waiting for the next LLM judgement.
     if s.instant is not None and not s.engine.paused:
-        s.instant.observe_faces(t, int(getattr(res.obs, "faces", 1) or 1))
-        # Head shaking / hand waving / dancing: sustained motion for 4 s reads
+        # Deterministic rule: eyes closed for 10 s is sleeping, no model needed.
+        s.instant.observe_eyes(t, bool(res.obs.face), bool(res.obs.face and res.obs.ear < 0.19))
+        # Head shaking / hand waving / dancing: sustained motion for 5 s reads
         # as "High motion" without waiting for the next model window.
         s.instant.observe_motion(
             t,
@@ -488,7 +489,6 @@ def _kick_judge(s, t: float, res) -> None:
     import asyncio
 
     s.judge_busy = True
-    strong_cue = getattr(res.obs, "faces", 1) >= 2 or getattr(res.obs, "picked_up", False)
 
     def work() -> None:
         started = time.monotonic()
@@ -500,6 +500,10 @@ def _kick_judge(s, t: float, res) -> None:
         took = time.monotonic() - started
         try:
             if verdict is not None and verdict.ok:
+                why = (verdict.why or "").lower()
+                # The AI decides; its own words say whether this is a social
+                # cue, which escalates faster than a vague drift.
+                strong_cue = "another person" in why or "talking" in why
                 s.intent.on_verdict(verdict.verdict, verdict.confidence, verdict.why, strong_cue)
                 s.last_verdict = {
                     "ok": True,

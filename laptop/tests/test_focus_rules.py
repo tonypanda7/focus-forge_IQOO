@@ -71,13 +71,13 @@ def test_blinking_never_fires_eyes_closed():
     assert all(s.reason != "Drowsy" for s in snaps)
 
 
-def test_eyes_closed_long_fires_after_30s():
+def test_eyes_closed_long_fires_after_10s():
     e = FocusEngine()
     e.start(0.0)
-    snaps = feed(e, CLOSED, 0.0, 29.0, step=0.5)
-    assert snaps[-1].state is State.FOCUSED  # not yet 30 s
-    snaps = feed(e, CLOSED, 29.5, 2.0, step=0.5)
-    assert snaps[-1].reason == "Drowsy"
+    snaps = feed(e, CLOSED, 0.0, 9.0, step=0.5)
+    assert snaps[-1].state is State.FOCUSED  # not yet 10 s
+    snaps = feed(e, CLOSED, 9.5, 2.0, step=0.5)
+    assert snaps[-1].reason == "Sleeping"
 
 
 def test_eyes_off_depends_on_work_mode():

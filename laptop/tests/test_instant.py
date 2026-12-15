@@ -5,33 +5,6 @@ from __future__ import annotations
 from focusproof.instant import InstantConfig, InstantOverrides
 
 
-def test_second_person_fires_within_1s():
-    o = InstantOverrides()
-    assert o.active(0.0) is None
-    o.observe_faces(0.0, 2)
-    assert o.active(0.5) is None  # not yet persisted
-    o.observe_faces(1.0, 2)
-    assert o.active(1.0) == "Another person is here"
-    assert o.active(5.0) == "Another person is here"
-
-
-def test_second_person_releases_after_hold():
-    o = InstantOverrides(InstantConfig(second_face_hold_s=3.0))
-    o.observe_faces(0.0, 2)
-    o.observe_faces(1.0, 2)
-    assert o.active(1.0) is not None
-    o.observe_faces(2.0, 1)  # person left
-    assert o.active(2.5) is not None  # brief hold, no flicker
-    assert o.active(6.0) is None  # released
-
-
-def test_single_frame_stranger_does_not_fire():
-    o = InstantOverrides()
-    o.observe_faces(0.0, 2)  # someone walks past for one frame
-    o.observe_faces(0.2, 1)
-    assert o.active(1.0) is None
-
-
 def test_brief_pickup_is_tolerated():
     """A momentary knock or lift is ignored."""
     o = InstantOverrides()
@@ -49,11 +22,15 @@ def test_sustained_pickup_becomes_distraction():
 
 def test_reset_clears_overrides():
     o = InstantOverrides()
-    o.observe_faces(0.0, 2)
-    o.observe_faces(1.0, 2)
-    o.on_pickup(1.0)
+    for i in range(30):
+        o.on_pickup(i * 0.2)  # sustained shaking would be red
     o.reset()
-    assert o.active(2.0) is None
+    assert o.active(5.0) is None
+
+
+def test_second_person_is_not_deterministic():
+    """Second person is decided by the AI, not by a hard rule here."""
+    assert not hasattr(InstantOverrides(), "observe_faces")
 
 
 # --------------------------------------------------------------- dancing/motion
@@ -70,11 +47,11 @@ def _feed_motion(o: InstantOverrides, value: float, seconds: float, step: float 
     return fired
 
 
-def test_dancing_goes_red_after_4s():
+def test_dancing_goes_red_after_5s():
     o = InstantOverrides()
-    fired = _feed_motion(o, 0.95, 8.0)
+    fired = _feed_motion(o, 0.95, 9.0)
     assert fired is not None
-    assert 3.8 <= fired <= 4.4, f"dancing took {fired}s, want ~4s"
+    assert 4.8 <= fired <= 5.6, f"dancing took {fired}s, want ~5s"
 
 
 def test_normal_posture_shift_is_not_dancing():
@@ -101,19 +78,19 @@ def test_brief_shake_is_not_dancing():
 
 def test_motion_reason_text():
     o = InstantOverrides()
-    _feed_motion(o, 0.95, 6.0)
-    assert o.active(4.2) == "High motion"
+    _feed_motion(o, 0.95, 7.0)
+    assert o.active(5.2) == "High motion"
 
 
 def test_hand_wave_motion_alone_triggers():
     o = InstantOverrides()
     t, fired = 0.0, None
-    while t < 6.0:
+    while t < 8.0:
         o.observe_motion(t, 0.0, 0.95)  # hands only
         if o.active(t) is not None and fired is None:
             fired = t
         t += 0.2
-    assert fired is not None and 3.8 <= fired <= 4.4
+    assert fired is not None and 4.8 <= fired <= 5.6
 
 
 def test_brief_wave_is_not_high_motion():

@@ -40,14 +40,14 @@ class State(str, Enum):
 # Reason labels surfaced to the user (PRD section 5 table, right column).
 REASON_AWAY = "Away from desk"
 REASON_LOOKING_AWAY = "Looking away"
-REASON_DROWSY = "Drowsy"
+REASON_DROWSY = "Sleeping"
 REASON_PICKED_UP = "Phone picked up"
 
 # Per-signal debounce thresholds from the PRD, in seconds.
 NO_FACE_S = 5.0
 HEAD_TURNED_S = 5.0
 EYES_OFF_S = 5.0
-EYES_CLOSED_S = 30.0  # a blink or short blink-run must never count
+EYES_CLOSED_S = 10.0  # blinking must never count; 10s+ is asleep
 RETURN_S = 2.0  # back to blue after 2 s of normal behaviour
 HEAD_TURN_LIMIT_DEG = 30.0
 
