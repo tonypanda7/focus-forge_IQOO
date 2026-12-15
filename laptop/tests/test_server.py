@@ -52,3 +52,14 @@ def test_stream_frames_and_events(client):
     rep = client.get("/api/report").json()
     assert "focus_percent" in rep
     assert len(rep["timeline"]) >= 1
+
+
+def test_frame_time_gives_real_delay(client):
+    import time
+
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"event": "frame_time", "ms": int(time.time() * 1000) - 150})
+        ws.send_bytes(jpeg_frame())
+    st = client.get("/api/state").json()
+    assert st["latency_ms"] >= 100  # ~150 ms capture-to-dashboard delay

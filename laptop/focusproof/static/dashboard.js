@@ -16,7 +16,7 @@ async function fetchState() {
 }
 
 function render(s) {
-  $("conn").textContent = s.connected ? "phone linked" : "waiting for phone";
+  $("conn").textContent = s.connected ? (s.reconnecting ? "reconnecting…" : "phone linked") : "waiting for phone";
   $("fps").textContent = `${s.fps.toFixed(1)} fps`;
   $("delay").textContent = `${s.latency_ms.toFixed(0)} ms`;
   $("head").textContent = `yaw ${s.head_angle[0]} · pitch ${s.head_angle[1]} · roll ${s.head_angle[2]}`;

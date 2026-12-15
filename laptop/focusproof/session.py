@@ -61,6 +61,7 @@ class Session:
     music_offered: bool = False
     fps_window: list[float] = field(default_factory=list)
     latency_ms: float = 0.0
+    pending_capture_ms: float | None = None
 
     def elapsed(self, now: float | None = None) -> float:
         if self.started_at is None:

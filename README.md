@@ -39,6 +39,7 @@ No camera or phone? Open <http://localhost:8000/phone> to drive a simulator.
 Phone → laptop:
 
 - binary frame: a 480 px JPEG, ~5 per second
+- `{"event": "frame_time", "ms": <epoch_ms>}` sent right before a frame, so the dashboard can show real delay
 - `{"event": "pickup" | "call" | "call_end" | "break" | "break_end" | "goal_done" | "thought" | "music_answer" | "cancel" | "end" | ...}`
 - `{"type": "config", "mode": "screen"|"book"|"writing", "duration_s": 5400, "goals": ["...", "..."]}`
 

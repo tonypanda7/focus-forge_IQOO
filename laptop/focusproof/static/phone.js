@@ -72,7 +72,13 @@ async function startCamera(calibrating) {
   const send = () => {
     if (ws?.readyState === 1 && video.videoWidth) {
       ctx.drawImage(video, 0, 0, cv.width, cv.height);
-      cv.toBlob(async (b) => { if (b && ws?.readyState === 1) ws.send(await b.arrayBuffer()); }, "image/jpeg", 0.6);
+      const ms = Date.now();
+      cv.toBlob(async (b) => {
+        if (b && ws?.readyState === 1) {
+          ws.send(JSON.stringify({ event: "frame_time", ms }));
+          ws.send(await b.arrayBuffer());
+        }
+      }, "image/jpeg", 0.6);
     }
   };
   clearInterval(streamTimer);

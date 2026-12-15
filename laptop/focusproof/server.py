@@ -113,8 +113,13 @@ async def api_state() -> dict:
     s = _state["session"]
     now = time.monotonic()
     v = s.view
+    reconnecting = bool(v.frame_id) and (now - v.recv_t) > 2.0
+    if reconnecting and s.connected:
+        # PRD: "If the link drops, show Reconnecting and do not count that time."
+        s.engine.mark_link_down(s.elapsed(now))
     return {
         "connected": s.connected,
+        "reconnecting": reconnecting,
         "state": s.engine.state.value,
         "reason": s.engine.reason,
         "label": _last_label(s),
@@ -256,6 +261,9 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
     elif kind == "end":
         s.engine.finalize(t)
         s.log(t, "session", "Session ended")
+    elif kind == "frame_time":
+        # Capture timestamp in epoch ms, sent just before its JPEG frame.
+        s.pending_capture_ms = float(payload.get("ms", 0)) or None
 
 
 async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
@@ -289,7 +297,13 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     s.view.recv_t = now
     s.view.head_angle = (res.obs.yaw, res.obs.pitch, res.obs.roll)
     s.view.eye_state = "closed" if res.obs.ear < 0.19 else "open"
-    s.latency_ms = (now - s.t0) * 0  # replaced below with real end-to-end later
+    # Real capture-to-dashboard delay if the phone told us when it captured,
+    # otherwise the server-side processing time.
+    if s.pending_capture_ms is not None:
+        s.latency_ms = max(0.0, time.time() * 1000.0 - s.pending_capture_ms)
+        s.pending_capture_ms = None
+    else:
+        s.latency_ms = s.view.process_ms
 
     s.timeline.append({"t": round(t, 1), "state": snap.state.value, "label": snap.label.value, "reason": snap.reason})
     s.timeline[:] = s.timeline[-1500:]
