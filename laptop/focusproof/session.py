@@ -62,6 +62,11 @@ class Session:
     fps_window: list[float] = field(default_factory=list)
     latency_ms: float = 0.0
     pending_capture_ms: float | None = None
+    # LLM judge ownership (None when disabled).
+    judge: object | None = None
+    intent: object | None = None
+    judge_busy: bool = False
+    last_verdict: dict = field(default_factory=dict)
 
     def elapsed(self, now: float | None = None) -> float:
         if self.started_at is None:

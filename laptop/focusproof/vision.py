@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .focus_rules import Observation, eye_aspect_ratio, eye_center, head_angles
+from .focus_rules import Observation, eye_aspect_ratio, eye_center, head_angles, mouth_openness
 
 MODEL_URL = (
     "https://storage.googleapis.com/mediapipe-models/face_landmarker/"
@@ -54,7 +54,7 @@ class FaceAnalyzer:
             # IMAGE mode is stateless and robust to frames arriving over a link
             # in bursts; our debounce windows live in focus_rules, not here.
             running_mode=vision.RunningMode.IMAGE,
-            num_faces=1,
+            num_faces=3,  # enough to notice a second person (talking / interacting)
             output_face_blendshapes=False,
             output_facial_transformation_matrixes=False,
         )
@@ -80,11 +80,13 @@ class FaceAnalyzer:
         result = self._lm.detect(image)
 
         if not result.face_landmarks:
-            return FrameResult(obs=Observation(face=False), width=w, height=h)
+            return FrameResult(obs=Observation(face=False, faces=0), width=w, height=h)
 
+        num_faces = len(result.face_landmarks)
         lms = [(p.x, p.y, p.z) for p in result.face_landmarks[0]]
         yaw, pitch, roll = head_angles(lms)
         ear = eye_aspect_ratio(lms)
+        mouth_open = mouth_openness(lms)
         ex, ey = eye_center(lms)
         eye_w = abs(lms[263][0] - lms[33][0]) or 1e-6
 
@@ -96,7 +98,10 @@ class FaceAnalyzer:
             else 0.0
         )
 
-        obs = Observation(face=True, yaw=yaw, pitch=pitch, roll=roll, ear=ear, eye_offset=float(offset_norm))
+        obs = Observation(
+            face=True, yaw=yaw, pitch=pitch, roll=roll, ear=ear,
+            eye_offset=float(offset_norm), faces=num_faces, mouth_open=mouth_open,
+        )
         return FrameResult(
             obs=obs,
             eye_points=[[lms[i][0], lms[i][1]] for i in EYE_IDX],

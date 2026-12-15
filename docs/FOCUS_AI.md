@@ -1,0 +1,86 @@
+# How focus detection works
+
+## The problem with pure threshold rules
+
+The original PRD tracked focus with thresholds ("no face 5 s", "looking away
+5 s", ...). That treats **normal studying as distraction**: when you read a
+book you look down, when you think you look away, and you glance around
+constantly. Those are all *focused* behaviour.
+
+So the rules now produce **signals**, and a small local LLM decides whether
+those signals mean *studying*, *thinking*, or *distracted*.
+
+## Pipeline
+
+```
+phone frames ──► MediaPipe (face, head, eyes, mouth, face count)
+                     │
+                     ▼
+             per-frame signals (cheap, ~5 fps)
+                     │
+        every 10 s    ▼
+             ┌───────────────────────┐
+             │ Local LLM (Ollama)    │  verdict: studying | thinking | distracted
+             │ llama3.2:3b / gemma2  │  + confidence + short reason
+             └───────────────────────┘
+                     │
+                     ▼
+             IntentCombiner (hysteresis)
+                     │
+                     ▼
+              orb state (focused / drifting / distracted / break)
+```
+
+Run it with:
+
+```bash
+cd laptop && ./scripts/start.sh        # LLM on by default
+FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
+```
+
+| Env var | Default | Meaning |
+| --- | --- | --- |
+| `FOCUSPROOF_LLM` | `1` | `0` disables the LLM |
+| `FOCUSPROOF_LLM_MODEL` | `llama3.2:3b` | any Ollama model |
+| `FOCUSPROOF_LLM_INTERVAL` | `10` | seconds between judgements |
+
+## What counts as what
+
+| Behaviour | Rule hint | Verdict | Orb |
+| --- | --- | --- | --- |
+| Reading a book / screen, looking down | studying | studying | 🔵 blue |
+| Glancing around while studying | studying | studying | 🔵 blue |
+| Looking away to think | thinking | thinking | 🔵 blue |
+| Talking with someone (2 faces / mouth moving) | distracted | distracted | 🔴 red |
+| Phone picked up | distracted | distracted | 🔴 red |
+| Staring blankly, eyes off work ≥ 12 s | distracted | distracted | 🔴 red |
+| Face briefly out of frame | thinking | thinking | 🔵 blue |
+
+## Two layers of safety
+
+1. **Deterministic hint.** Before asking the model, the code computes a
+   first-pass verdict (`Window.hint()`) from unambiguous evidence. This is the
+   source of truth for clear cases.
+2. **Guard.** If the hint is `distracted` (a second person, talking, pickup,
+   blank staring) the model is not allowed to override it to `studying`. It can
+   only agree or add nuance. This stops a weak model from calling talking
+   "studying".
+
+## Hysteresis (why a glance doesn't go red)
+
+`IntentCombiner` requires **two consecutive distracted verdicts** (~20 s) before
+the orb turns red, so it stays **amber** on the first. A strong cue (second
+face, phone pickup) counts double and goes red at once. Coming back needs two
+calm verdicts. `studying` and `thinking` both keep the orb blue.
+
+## Honest limitations
+
+- The LLM sees **numeric signals**, not pixels. That is fast and private, but it
+  can't tell "someone walked past" from "someone is talking to you" beyond the
+  face count and jaw movement.
+- A 2–3B model on a laptop CPU takes ~2–3 s per judgement; the 10 s cadence
+  leaves headroom. Frames keep flowing at 5 fps during inference because the
+  judge runs on a worker thread.
+- If Ollama is down or returns prose instead of JSON, the system **falls back to
+  the rule hint and never blocks**.
+- This is a prototype aid, not a medical or productivity diagnosis.

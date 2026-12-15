@@ -49,13 +49,24 @@ Laptop → phone:
 
 ## Focus rules (PRD section 5)
 
-| Signal                            | Condition | Label          |
-| --------------------------------- | --------- | -------------- |
-| No face                           | 5 s       | Away from desk |
-| Head turned > 30°                 | 5 s       | Looking away   |
-| Eyes off work area (per mode)     | 5 s       | Looking away   |
-| Eyes closed                       | 3 s       | Drowsy         |
-| Accelerometer (phone)             | immediate | Phone picked up|
+The PRD's raw thresholds treat "not looking at the camera" as distraction, which
+is wrong for real studying (looking down at a book, looking away to think). So
+the thresholds are now **advisory signals** and a **local LLM** decides intent:
+
+- **studying** / **thinking** → orb stays blue
+- **distracted** (talking, second person, phone pickup, prolonged blank staring)
+  → amber, then red after two consecutive verdicts
+- returns to blue after two calm verdicts
+
+See [`docs/FOCUS_AI.md`](docs/FOCUS_AI.md). Disable with `FOCUSPROOF_LLM=0`.
+
+| Signal (advisory)                 | Rule           | Label          |
+| --------------------------------- | -------------- | -------------- |
+| No face                           | 5 s            | Away from desk |
+| Head turned > 30°                 | 5 s            | Looking away   |
+| Eyes off work area (per mode)     | 5 s            | Looking away   |
+| Eyes closed                       | 3 s            | Drowsy         |
+| Accelerometer (phone)             | immediate      | Phone picked up|
 
 Return to blue after 2 s of normal behaviour. Focus % = focused time / session
 time, excluding breaks, calls and link drops.

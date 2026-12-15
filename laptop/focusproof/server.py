@@ -31,6 +31,8 @@ from .focus_rules import Observation, State, WorkMode
 from .session import SessionConfig, Thought, new_session, start_session
 from .vision import FaceAnalyzer
 from .drift import suggest_break
+from .intent import IntentCombiner, OrbState
+from .llm_judge import DEFAULT_MODEL, LlmJudge
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -39,6 +41,24 @@ app = FastAPI(title="FocusProof")
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 _state = {"session": start_session(), "analyzer": None, "loop": None}
+
+# The LLM judge is on by default; set FOCUSPROOF_LLM=0 to fall back to the
+# original threshold rules (useful if the model is slow on demo day).
+LLM_ENABLED = os.environ.get("FOCUSPROOF_LLM", "1") != "0"
+LLM_MODEL = os.environ.get("FOCUSPROOF_LLM_MODEL", DEFAULT_MODEL)
+LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "10"))
+
+
+def _attach_judge(session) -> None:
+    if not LLM_ENABLED:
+        session.judge = None
+        session.intent = None
+        return
+    judge = LlmJudge(model=LLM_MODEL, interval_s=LLM_INTERVAL_S)
+    session.judge = judge
+    session.intent = IntentCombiner()
+    print(f"[focusproof] LLM judge: {LLM_MODEL} every {LLM_INTERVAL_S:.0f}s "
+          f"({'ready' if judge.available else 'model not found; rules fallback'})", flush=True)
 
 
 def _analyzer() -> FaceAnalyzer | None:
@@ -140,6 +160,10 @@ async def api_state() -> dict:
         "mode": s.cfg.mode.key,
         "music_prompt": s.music_offered,
         "model_ready": _state["analyzer"] is not None or (HERE.parent / "models" / "face_landmarker.task").exists(),
+        "judge": s.last_verdict,
+        "llm_model": LLM_MODEL if s.judge is not None else None,
+        "llm_interval_s": LLM_INTERVAL_S if s.judge is not None else None,
+        "llm_ready": bool(s.judge is not None and getattr(s.judge, "available", False)),
     }
 
 
@@ -226,6 +250,11 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
         s.t0 = time.monotonic()
         s.engine.start(0.0)
         s.log(t, "session", "Session started")
+        if s.judge is None and LLM_ENABLED:
+            _attach_judge(s)
+        if s.judge is not None:
+            s.judge.set_mode(s.cfg.mode.key)
+            s.log(t, "judge", f"LLM judging every {LLM_INTERVAL_S:.0f}s ({LLM_MODEL})")
     elif kind == "pickup":
         # Immediate, no debounce (PRD section 5).
         snap = s.engine.tick(s.elapsed(), Observation(picked_up=True))
@@ -233,15 +262,23 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
         await ws.send_text(json.dumps(_state_payload(s, snap)))
     elif kind == "call":
         s.engine.pause(t, "Call from starred contact")
+        if s.intent is not None:
+            s.intent.pause("Call from starred contact")
         s.log(t, "call", "Call from starred contact, session paused")
     elif kind == "call_end":
         s.engine.resume(t)
+        if s.intent is not None:
+            s.intent.resume()
         s.log(t, "call", "Call ended, session resumed")
     elif kind == "break":
         s.engine.pause(t, "On a break")
+        if s.intent is not None:
+            s.intent.pause("On a break")
         s.log(t, "break", "Break started")
     elif kind == "break_end":
         s.engine.resume(t)
+        if s.intent is not None:
+            s.intent.resume()
         s.log(t, "break", "Break over")
     elif kind == "goal_done":
         idx = int(payload.get("goal", 0))
@@ -290,6 +327,32 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
         s.music_offered = True
         s.log(t, "music", "Repeated distraction: offered calming music")
 
+    # --- LLM judge: gather signals every frame, decide every interval -------
+    if s.judge is not None:
+        work_mode = s.cfg.mode
+        gaze_on_work = (
+            res.obs.face
+            and res.obs.ear >= 0.19
+            and res.obs.eye_offset <= work_mode.eyes_off_deg / 90.0
+            and abs(res.obs.yaw - s.engine.calibration.yaw) <= 35
+        )
+        head_turned = abs(res.obs.yaw - s.engine.calibration.yaw) > 35
+        s.judge.set_mode(work_mode.key)
+        s.judge.feed(res.obs, t, gaze_on_work, head_turned)
+        if s.judge.due() and not s.judge_busy and not s.engine.paused:
+            _kick_judge(s, t, res)
+
+    # Rules still drive the *label* (gaze/pose) for the dashboard; the orb
+    # state comes from the judge once it has spoken, else from the rules.
+    if s.intent is not None and s.last_verdict.get("ok"):
+        state_value = s.intent.state.value
+        reason = s.intent.reason or s.intent.why
+        label = "focused" if state_value in ("focused",) else ("drifting" if state_value == "drifting" else snap.label.value)
+    else:
+        state_value = snap.state.value
+        reason = snap.reason
+        label = snap.label.value
+
     s.view.jpeg = jpeg
     s.view.width, s.view.height = res.width, res.height
     s.view.eye_points = res.eye_points
@@ -306,17 +369,69 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     else:
         s.latency_ms = s.view.process_ms
 
-    s.timeline.append({"t": round(t, 1), "state": snap.state.value, "label": snap.label.value, "reason": snap.reason})
+    s.timeline.append({"t": round(t, 1), "state": state_value, "label": label, "reason": reason})
     s.timeline[:] = s.timeline[-1500:]
     for ev in snap.events:
         s.log(t, "focus", ev)
 
 
+def _kick_judge(s, t: float, res) -> None:
+    """Run one LLM judgement in a worker thread (never blocks the frame loop)."""
+    import asyncio
+
+    s.judge_busy = True
+    strong_cue = getattr(res.obs, "faces", 1) >= 2 or getattr(res.obs, "picked_up", False)
+
+    def work() -> None:
+        try:
+            verdict = s.judge.judge()
+        except Exception as exc:  # never let the judge kill the session
+            verdict = None
+            logger_print(f"judge error: {exc}")
+        try:
+            if verdict is not None and verdict.ok:
+                s.intent.on_verdict(verdict.verdict, verdict.confidence, verdict.why, strong_cue)
+                s.last_verdict = {
+                    "ok": True,
+                    "verdict": verdict.verdict,
+                    "confidence": verdict.confidence,
+                    "why": verdict.why,
+                    "state": s.intent.state.value,
+                }
+                s.log(t, "judge", f"{verdict.verdict} ({verdict.confidence:.2f}) {verdict.why}")
+            elif verdict is not None:
+                # Model gave prose or failed: keep rules as the source of truth.
+                s.last_verdict = {"ok": False, "raw": verdict.raw}
+        finally:
+            s.judge_busy = False
+
+    asyncio.get_running_loop().run_in_executor(_executor(), work)
+def _executor():
+    pool = _state.get("executor")
+    if pool is None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="llm-judge")
+        _state["executor"] = pool
+    return pool
+
+
+def logger_print(msg: str) -> None:
+    print(f"[focusproof] {msg}", flush=True)
+
+
 def _state_payload(s, snap=None) -> dict:
+    if s.intent is not None and s.last_verdict.get("ok"):
+        state_value = s.intent.state.value
+        reason = s.intent.reason or s.intent.why
+    else:
+        state_value = (snap.state if snap else s.engine.state).value
+        reason = snap.reason if snap else s.engine.reason
     return {
         "type": "state",
-        "state": (snap.state if snap else s.engine.state).value,
-        "reason": snap.reason if snap else s.engine.reason,
+        "state": state_value,
+        "reason": reason,
+        "judge": s.last_verdict,
         "focus_percent": round(s.engine.focus_percent, 1),
         "eye_points": s.view.eye_points,
         "face_points": s.view.face_points,

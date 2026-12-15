@@ -102,6 +102,9 @@ class Observation:
     ear: float = 0.3  # eye aspect ratio, ~0.3 open, <0.19 closed
     eye_offset: float = 0.0
     picked_up: bool = False
+    # Extra cues used by the LLM judge (not by the legacy thresholds):
+    faces: int = 1  # number of faces in frame (2+ suggests another person)
+    mouth_open: float = 0.0  # 0..1, open jaw; varies while speaking
 
 
 @dataclass
@@ -441,3 +444,15 @@ def eye_center(landmarks) -> tuple[float, float]:
     xs = [landmarks[i][0] for i in (468, 473)]
     ys = [landmarks[i][1] for i in (468, 473)]
     return sum(xs) / 2.0, sum(ys) / 2.0
+
+
+def mouth_openness(landmarks) -> float:
+    """Jaw opening as a fraction of face height (0 closed, ~0.3 wide open).
+
+    Uses the inner-lip points (13 upper, 14 lower) relative to the face height.
+    Speaking shows rapid variation in this value; the LLM judge looks at how
+    often it changes across a window rather than a single value.
+    """
+    face_h = abs(landmarks[152][1] - landmarks[10][1]) or 1e-6
+    gap = abs(landmarks[14][1] - landmarks[13][1])
+    return float(min(1.0, gap / face_h))

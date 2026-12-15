@@ -40,6 +40,13 @@ function render(s) {
 
   $("log").innerHTML = [...s.events].reverse().map((e) => `<li><span class="t">${fmt(e.t)}</span>${esc(e.text)}</li>`).join("");
 
+  // AI focus judge panel
+  $("j-model").textContent = s.llm_model ? `${s.llm_model} · ${s.llm_interval_s}s` : "off";
+  const j = s.judge || {};
+  $("j-verdict").textContent = j.ok ? `${j.verdict} (${Math.round((j.confidence || 0) * 100)}%)` : (s.llm_ready ? "thinking…" : "rules fallback");
+  $("j-verdict").style.color = j.verdict === "distracted" ? "#e5484d" : j.verdict === "thinking" ? "#f5a524" : "#30c48d";
+  $("j-why").textContent = j.why || "—";
+
   if (s.frame_id !== lastFrameId) {
     lastFrameId = s.frame_id;
     $("cam").src = `/frame?f=${s.frame_id}`;
