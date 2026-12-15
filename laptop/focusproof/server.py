@@ -418,9 +418,13 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     # without waiting for the next LLM judgement.
     if s.instant is not None and not s.engine.paused:
         s.instant.observe_faces(t, int(getattr(res.obs, "faces", 1) or 1))
-        # Dancing / swaying / jumping: sustained body movement clears in ~2 s
-        # instead of waiting for the next model window.
-        s.instant.observe_motion(t, float(getattr(res.obs, "head_motion", 0.0) or 0.0))
+        # Head shaking / hand waving / dancing: sustained motion for 4 s reads
+        # as "High motion" without waiting for the next model window.
+        s.instant.observe_motion(
+            t,
+            float(getattr(res.obs, "head_motion", 0.0) or 0.0),
+            float(getattr(res.obs, "hand_movement", 0.0) or 0.0),
+        )
         # The phone reports movement only while moving; if none has arrived for
         # a moment it is still, so the shake grace timer restarts.
         if s.last_pickup_at >= 0 and (t - s.last_pickup_at) > 1.5:

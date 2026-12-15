@@ -70,11 +70,11 @@ def _feed_motion(o: InstantOverrides, value: float, seconds: float, step: float 
     return fired
 
 
-def test_dancing_goes_red_quickly():
+def test_dancing_goes_red_after_4s():
     o = InstantOverrides()
     fired = _feed_motion(o, 0.95, 8.0)
     assert fired is not None
-    assert fired <= 4.0, f"dancing took {fired}s, want ~3s"
+    assert 3.8 <= fired <= 4.4, f"dancing took {fired}s, want ~4s"
 
 
 def test_normal_posture_shift_is_not_dancing():
@@ -101,5 +101,25 @@ def test_brief_shake_is_not_dancing():
 
 def test_motion_reason_text():
     o = InstantOverrides()
-    _feed_motion(o, 0.95, 5.0)
-    assert o.active(3.2) == "Moving around a lot"
+    _feed_motion(o, 0.95, 6.0)
+    assert o.active(4.2) == "High motion"
+
+
+def test_hand_wave_motion_alone_triggers():
+    o = InstantOverrides()
+    t, fired = 0.0, None
+    while t < 6.0:
+        o.observe_motion(t, 0.0, 0.95)  # hands only
+        if o.active(t) is not None and fired is None:
+            fired = t
+        t += 0.2
+    assert fired is not None and 3.8 <= fired <= 4.4
+
+
+def test_brief_wave_is_not_high_motion():
+    o = InstantOverrides()
+    t = 0.0
+    while t < 3.0:  # 3 s only
+        o.observe_motion(t, 0.0, 0.95)
+        t += 0.2
+    assert o.active(3.0) is None

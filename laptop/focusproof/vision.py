@@ -222,7 +222,9 @@ class FaceAnalyzer:
         if count:
             cx, cy = wrist_sum[0] / count, wrist_sum[1] / count
             if self._last_wrist is not None:
-                movement = float(min(1.0, np.hypot(cx - self._last_wrist[0], cy - self._last_wrist[1]) * 8))
+                # ~1/8 of the frame per frame reads ~0.5: a real wave, not a
+                # small hand adjustment while writing.
+                movement = float(min(1.0, np.hypot(cx - self._last_wrist[0], cy - self._last_wrist[1]) * 4.0))
             self._last_wrist = (cx, cy)
 
         self._last_hand = HandSignal(

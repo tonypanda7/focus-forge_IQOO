@@ -30,14 +30,15 @@ class InstantConfig:
     pickup_grace_s: float = 4.0
     # Once it counts, keep the orb red this long.
     pickup_hold_s: float = 6.0
-    # Sustained body movement (dancing, swaying, jumping) that must hold this
-    # long before it counts, and how long it keeps the orb red afterwards.
-    motion_s: float = 3.0
+    # Sustained body movement (head shaking, hand waving, dancing) that must
+    # hold this long before it counts, and how long it stays red afterwards.
+    motion_s: float = 4.0
     motion_hold_s: float = 3.0
-    # Per-frame movement (0..1) above this counts as "moving a lot". With the
-    # vision layer's scaling, 0.75 is roughly a quarter of the frame per frame:
-    # real dancing, not the small shifts of reading or shifting posture.
-    motion_threshold: float = 0.75
+    # Per-frame movement (0..1) above this counts as "moving a lot". Head and
+    # hand motion are combined, so either one shaking/waving is enough.
+    motion_threshold: float = 0.5
+    # How long a pause inside a wave may last before the streak restarts.
+    motion_grace_s: float = 0.8
 
 
 class InstantOverrides:
@@ -51,6 +52,7 @@ class InstantOverrides:
         self._pickup_until: float = -1.0
         self._moving_since: float | None = None
         self._moving_until: float = -1.0
+        self._last_moving_at: float = -1.0
         self._reason = ""
 
     # ------------------------------------------------------------------ input
@@ -77,19 +79,25 @@ class InstantOverrides:
         if t >= self._pickup_until:
             self._pickup_started = None
 
-    def observe_motion(self, t: float, head_motion: float) -> None:
-        """Feed per-frame body movement (0..1) to catch dancing/swaying/jumping."""
-        strong = head_motion >= self.config.motion_threshold
-        if strong:
+    def observe_motion(self, t: float, head_motion: float, hand_motion: float = 0.0) -> None:
+        """Feed per-frame movement (0..1). Head *or* hand motion counts.
+
+        The streak advances while the combined motion stays above the threshold
+        and only breaks after a short grace, so the small pauses inside a wave
+        do not reset a genuine 4 s shake.
+        """
+        moving = max(head_motion, hand_motion) >= self.config.motion_threshold
+        if moving:
             if self._moving_since is None:
                 self._moving_since = t
+            self._last_moving_at = t
             if t - self._moving_since >= self.config.motion_s:
                 self._moving_until = t + self.config.motion_hold_s
         else:
-            # A single still frame should not break a dance; only reset the
-            # streak once the hold window has also elapsed.
-            if self._moving_since is not None and t >= self._moving_until:
-                self._moving_since = None
+            # Keep the streak alive for a short grace between movements.
+            if self._moving_since is not None and (t - self._last_moving_at) > self.config.motion_grace_s:
+                if t >= self._moving_until:
+                    self._moving_since = None
 
     # ----------------------------------------------------------------- output
 
@@ -102,9 +110,9 @@ class InstantOverrides:
         if t < self._second_face_until:
             return "Another person is here"
         if self._moving_since is not None and t - self._moving_since >= self.config.motion_s:
-            return "Moving around a lot"
+            return "High motion"
         if t < self._moving_until:
-            return "Moving around a lot"
+            return "High motion"
         return None
 
     def reset(self) -> None:
@@ -114,3 +122,4 @@ class InstantOverrides:
         self._pickup_until = -1.0
         self._moving_since = None
         self._moving_until = -1.0
+        self._last_moving_at = -1.0

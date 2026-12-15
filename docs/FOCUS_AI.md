@@ -97,7 +97,7 @@ second instead of 8:
 | --- | --- | --- |
 | A second person is in frame | MediaPipe face count >= 2 for 1 s | ~1 s |
 | Phone shaken (sustained ≥ 4 s) | accelerometer spikes; brief knocks ignored | ~4 s |
-| Dancing / swaying / jumping | sustained face movement >= 2 s | ~2.4 s |
+| Head shaking / hand waving / dancing | head **or hand** motion held 4 s | ~4 s ("High motion") |
 
 When the evidence stops they release immediately (second person is held 3 s so
 it does not flicker). Everything else still goes through the LLM.
@@ -147,3 +147,7 @@ calm verdicts. `studying` and `thinking` both keep the orb blue.
   on a book counted as "hand to chin". It now only covers the chin/cheek.
 - **Quiet mode**: uses the ringer silent setting, not Do Not Disturb, so the
   calming music and the beep nudge still play.
+
+- **High motion**: head movement and hand movement are combined, so shaking your
+  head *or* waving your hands for 4 s reads as "High motion" and turns the orb
+  red. A short wave does not. Reading and posture shifts stay calm.

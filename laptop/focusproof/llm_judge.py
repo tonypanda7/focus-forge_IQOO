@@ -288,7 +288,13 @@ class LlmJudge:
             if self._current_closed >= CLOSED_DEBOUNCE_S:
                 self._closed += 1
                 self._longest_closed = max(self._longest_closed, self._current_closed)
+        elif obs.face:
+            # Face visible and eyes open: the closure has genuinely ended.
+            self._closed_started = None
+            self._current_closed = 0.0
         else:
+            # No face at all: we cannot know the eyes are closed, so stop the
+            # closure timer. Otherwise an empty frame inflated it for minutes.
             self._closed_started = None
             self._current_closed = 0.0
         self._max_faces = max(self._max_faces, getattr(obs, "faces", 1))
