@@ -136,13 +136,22 @@ async def api_state() -> dict:
     if reconnecting and s.connected:
         # PRD: "If the link drops, show Reconnecting and do not count that time."
         s.engine.mark_link_down(s.elapsed(now))
+    # Same decision logic as the WebSocket state payload: the LLM judge owns the
+    # orb state once it has a verdict, otherwise the rules do. This keeps the
+    # dashboard, the phone orb and every consumer consistent.
+    if s.intent is not None and s.last_verdict.get("ok"):
+        state_value = s.intent.state.value
+        reason = s.intent.reason or s.intent.why
+    else:
+        state_value = s.engine.state.value
+        reason = s.engine.reason
     return {
         "connected": s.connected,
         "reconnecting": reconnecting,
-        "state": s.engine.state.value,
-        "reason": s.engine.reason,
+        "state": state_value,
+        "reason": reason,
         "label": _last_label(s),
-        "focus_percent": round(s.engine.focus_percent, 1),
+        "focus_percent": s.focus_percent_from_timeline(),
         "elapsed": round(s.elapsed(), 1),
         "time_left": s.time_left(),
         "fps": s.fps(),
@@ -432,7 +441,7 @@ def _state_payload(s, snap=None) -> dict:
         "state": state_value,
         "reason": reason,
         "judge": s.last_verdict,
-        "focus_percent": round(s.engine.focus_percent, 1),
+        "focus_percent": s.focus_percent_from_timeline(),
         "eye_points": s.view.eye_points,
         "face_points": s.view.face_points,
         "label": snap.label.value if snap else "focused",

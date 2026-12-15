@@ -86,6 +86,17 @@ class Session:
         span = self.fps_window[-1] - self.fps_window[0]
         return round((len(self.fps_window) - 1) / span, 1) if span > 0 else 0.0
 
+    def focus_percent_from_timeline(self) -> float:
+        """Focus % from what was actually shown, judged by the LLM when active.
+
+        `focused` counts as focused; `drifting`, `distracted` and `break` do
+        not. Falls back to the rule engine before any timeline exists.
+        """
+        if not self.timeline:
+            return round(self.engine.focus_percent, 1)
+        focused = sum(1 for row in self.timeline if row.get("state") == "focused")
+        return round(100.0 * focused / len(self.timeline), 1)
+
     def report(self) -> dict:
         counts: dict[str, int] = {}
         for row in self.timeline:
@@ -93,7 +104,7 @@ class Session:
         total = sum(counts.values()) or 1
         return {
             "type": "report",
-            "focus_percent": round(self.engine.focus_percent, 1),
+            "focus_percent": self.focus_percent_from_timeline(),
             "duration_s": round(self.elapsed(), 1),
             "goals_done": sum(1 for g in self.goals_done if g),
             "goals_total": len(self.goals_done),
