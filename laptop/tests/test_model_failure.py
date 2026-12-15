@@ -72,3 +72,23 @@ def test_nudge_guard_with_failed_judge():
     assert nudge_kind("distracted", False, True, "", "blank") is None
     # A real distracted verdict still beeps.
     assert nudge_kind("distracted", True, False, "distracted", "blank") == "blank"
+
+
+def test_no_verdict_yet_is_not_distracted(client):
+    """Regression: before the first judgement the old rules must not go red.
+
+    A brief shake early in a session used to show 'distracted' because no
+    verdict existed yet and the threshold rules spoke first.
+    """
+    s = server._state["session"]
+    from focusproof.intent import IntentCombiner
+    from focusproof.llm_judge import LlmJudge
+
+    s.judge = LlmJudge()
+    s.intent = IntentCombiner()
+    s.last_verdict = {}  # judge attached, has not spoken yet
+    s.engine.state = server.State.DISTRACTED  # rules would say red
+
+    st = client.get("/api/state").json()
+    assert st["state"] != "distracted"
+    assert st.get("nudge") is not True

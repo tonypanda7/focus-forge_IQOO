@@ -130,8 +130,8 @@ def test_sustained_distraction_goes_red_then_recovers():
     c.on_verdict("distracted", 0.9, "talking")
     assert c.on_verdict("distracted", 0.9, "talking") is OrbState.DISTRACTED
     assert c.state is OrbState.DISTRACTED
-    c.on_verdict("studying", 0.9, "back to work")
-    assert c.state is OrbState.DISTRACTED  # one calm verdict is not enough
+    # One calm verdict is enough to return to blue: a brief shake must clear
+    # as soon as the next judgement says focused.
     assert c.on_verdict("studying", 0.9, "back to work") is OrbState.FOCUSED
 
 

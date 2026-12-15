@@ -32,8 +32,8 @@ import com.focusproof.app.ui.Spacing
 import com.focusproof.app.ui.Type
 
 /**
- * F3 goals: a compact checklist. Ticking a goal is one-way — it sends
- * `goal_done` to the laptop and strikes the text through.
+ * F3 goals: a compact checklist. Tapping toggles a goal: ticking sends
+ * `goal_done` to the laptop, tapping again un-ticks it so a mis-tap is fixable.
  */
 @Composable
 fun GoalList(

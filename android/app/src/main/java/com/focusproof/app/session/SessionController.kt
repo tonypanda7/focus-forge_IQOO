@@ -580,11 +580,14 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     fun markGoal(index: Int) {
         val s = _state.value
         val goal = s.goals.getOrNull(index) ?: return
-        if (goal.done) return
+        // Toggle: tapping a done goal un-completes it, so a mis-tap is fixable.
+        val nowDone = !goal.done
         val goals = s.goals.toMutableList()
-        goals[index] = goal.copy(done = true)
+        goals[index] = goal.copy(done = nowDone)
         _state.update { it.copy(goals = goals) }
-        socket.sendEvent(FocusEvent(FocusEvent.GOAL_DONE, JSONObject().put("goal", index)))
+        if (nowDone) {
+            socket.sendEvent(FocusEvent(FocusEvent.GOAL_DONE, JSONObject().put("goal", index)))
+        }
     }
 
     /** F13: one-tap thought parking. */

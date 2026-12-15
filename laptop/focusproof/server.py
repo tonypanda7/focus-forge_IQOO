@@ -46,7 +46,7 @@ _state = {"session": start_session(), "analyzer": None, "loop": None}
 # original threshold rules (useful if the model is slow on demo day).
 LLM_ENABLED = os.environ.get("FOCUSPROOF_LLM", "1") != "0"
 LLM_MODEL = os.environ.get("FOCUSPROOF_LLM_MODEL", DEFAULT_MODEL)
-LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "15"))
+LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "10"))
 
 
 def _attach_judge(session) -> None:
@@ -137,6 +137,8 @@ def _decide_state(s, snap=None) -> tuple[str, str, str]:
     """
     judge_ok = bool(s.intent is not None and s.last_verdict.get("ok"))
     judge_failed = bool(s.intent is not None and s.last_verdict and not s.last_verdict.get("ok"))
+    # Judge attached but has not spoken yet (the first window is still filling).
+    judge_pending = s.intent is not None and not s.last_verdict
 
     if judge_ok:
         state_value = s.intent.state.value
@@ -144,8 +146,12 @@ def _decide_state(s, snap=None) -> tuple[str, str, str]:
     else:
         state_value = (snap.state.value if snap else s.engine.state.value)
         reason = (snap.reason if snap else s.engine.reason)
-        if judge_failed and state_value == "distracted":
+        # Until the judge has an opinion (or if its last call failed), the old
+        # threshold rules must not declare distraction on their own: that is
+        # what made a brief shake look like a long distraction.
+        if (judge_failed or judge_pending) and state_value == "distracted":
             state_value = "focused"
+            reason = ""
 
     if snap is None:
         label = "focused"
@@ -384,8 +390,9 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     old_nudge = s.nudge
     judge_ok = bool(s.last_verdict.get("ok"))
     judge_failed = bool(s.last_verdict) and not judge_ok
+    judge_pending = s.judge is not None and not s.last_verdict
     judge_verdict = s.last_verdict.get("verdict", "")
-    if judge_failed:
+    if judge_failed or judge_pending:
         # A model error is not evidence of distraction: stay quiet and let the
         # next judgement decide, rather than beeping on the rules fallback.
         nudge_kind = None

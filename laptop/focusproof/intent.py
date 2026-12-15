@@ -32,8 +32,9 @@ class JudgeConfig:
     red_after_hits: int = 2
     # A strong cue (second face / phone pickup) counts double toward red.
     strong_cue_weight: int = 2
-    # Non-distracted verdicts needed to go back to blue from red.
-    recover_hits: int = 2
+    # Non-distracted verdicts needed to go back to blue from red. One is enough:
+    # a brief shake should clear as soon as the next calm judgement arrives.
+    recover_hits: int = 1
     # Show amber as soon as one scattered verdict arrives (before red).
     amber_on_first: bool = True
 
