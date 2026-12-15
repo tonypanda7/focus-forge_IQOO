@@ -6,7 +6,6 @@ downloaded once into `laptop/models/` by `scripts/fetch_model.py`.
 
 from __future__ import annotations
 
-import io
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -109,17 +108,3 @@ class FaceAnalyzer:
 
     def close(self) -> None:
         self._lm.close()
-
-
-def decode_size(jpeg: bytes) -> tuple[int, int]:
-    import cv2
-
-    bgr = cv2.imdecode(np.frombuffer(jpeg, dtype=np.uint8), cv2.IMREAD_COLOR)
-    if bgr is None:
-        return 0, 0
-    return bgr.shape[1], bgr.shape[0]
-
-
-def encode_png(bgr_bytes: bytes) -> bytes:
-    _ = io  # placeholder to keep imports tidy
-    return bgr_bytes
