@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FocusProof · laptop dashboard</title>
+<link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span> FocusProof <small>laptop analysis</small></div>
+  <div class="conn"><span id="conn"></span> · <span id="fps">0 fps</span> · <span id="delay">0 ms</span></div>
+</header>
+
+<main>
+  <section class="card video">
+    <div class="cam-wrap">
+      <img id="cam" alt="webcam feed from the phone" />
+      <canvas id="overlay"></canvas>
+      <div id="badge" class="badge focused">focused</div>
+    </div>
+    <div class="metrics">
+      <div><label>Head angle</label><b id="head">yaw 0 · pitch 0 · roll 0</b></div>
+      <div><label>Eyes</label><b id="eyes">open</b></div>
+      <div><label>Label</label><b id="label">focused</b></div>
+      <div><label>Focus</label><b id="focus">0%</b></div>
+    </div>
+  </section>
+
+  <section class="card side">
+    <h2>Session</h2>
+    <div id="timer" class="timer">00:00</div>
+    <div class="row"><span>Mode</span><b id="mode">screen</b></div>
+    <div class="row"><span>Reason</span><b id="reason">—</b></div>
+    <div class="row"><span>Frames</span><b id="frames">0</b></div>
+    <h2>Goals</h2>
+    <ul id="goals" class="goals"></ul>
+    <h2>Parked thoughts</h2>
+    <ul id="thoughts" class="thoughts"><li class="empty">none yet</li></ul>
+  </section>
+
+  <section class="card timeline-card">
+    <h2>Replay timeline</h2>
+    <canvas id="timeline" height="64"></canvas>
+    <div class="legend">
+      <span class="sw focused"></span>focused
+      <span class="sw drifting"></span>drifting
+      <span class="sw distracted"></span>distracted
+      <span class="sw break"></span>break/call
+    </div>
+  </section>
+
+  <section class="card log-card">
+    <h2>Event log</h2>
+    <ul id="log" class="log"></ul>
+  </section>
+
+  <aside class="card pair">
+    <h2>Pair phone</h2>
+    <img src="/qr.png" id="qr" width="180" height="180" alt="QR code" />
+    <code id="wsurl">ws://…/ws</code>
+    <p class="hint">Hotspot on · allow port 8000 through the firewall.</p>
+    <a href="/report" class="btn">Open report</a>
+  </aside>
+</main>
+
+<footer>In this prototype the laptop runs face analysis. On the iQOO 16 we plan to run it on the phone.</footer>
+<script src="/static/dashboard.js"></script>
+</body>
+</html>
