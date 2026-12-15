@@ -436,22 +436,36 @@ def head_angles(landmarks) -> tuple[float, float, float]:
 
 
 def eye_aspect_ratio(landmarks) -> float:
-    """Mean vertical extent of both eyes divided by their width."""
-    def ear(top, bottom, left, right):
-        width = abs(landmarks[right][0] - landmarks[left][0]) or 1e-6
-        height = abs(landmarks[bottom][1] - landmarks[top][1])
-        return height / width
+    """Eye openness using MediaPipe's standard 6-point EAR formula.
 
-    left = ear(159, 145, 33, 133)
-    right = ear(386, 374, 362, 263)
+    EAR = (|p2-p6| + |p3-p5|) / (2 * |p1-p4|). Using the full landmark set
+    matters: a single vertical pair reads far too low and makes open eyes look
+    closed. ~0.3 open, <0.19 closed.
+    """
+    def ear(p1, p2, p3, p4, p5, p6):
+        width = abs(landmarks[p4][0] - landmarks[p1][0]) or 1e-6
+        v1 = abs(landmarks[p2][1] - landmarks[p6][1])
+        v2 = abs(landmarks[p3][1] - landmarks[p5][1])
+        return (v1 + v2) / (2.0 * width)
+
+    # Left eye: corners 33/133, upper 160/158, lower 144/153.
+    left = ear(33, 160, 158, 133, 153, 144)
+    # Right eye: corners 362/263, upper 385/387, lower 380/373.
+    right = ear(362, 385, 387, 263, 373, 380)
     return (left + right) / 2.0
 
 
 def eye_center(landmarks) -> tuple[float, float]:
-    """Mean iris/pupil position in normalised image coordinates."""
-    xs = [landmarks[i][0] for i in (468, 473)]
-    ys = [landmarks[i][1] for i in (468, 473)]
-    return sum(xs) / 2.0, sum(ys) / 2.0
+    """Centre of the visible eye (not the iris, which may be absent).
+
+    Iris landmarks (468-477) only exist with an iris-enabled model; relying on
+    them silently produced garbage and made every frame read as "looking away".
+    The midpoint of the eye corners and lids always exists.
+    """
+    pts = (33, 133, 159, 145, 362, 263, 386, 374)
+    xs = [landmarks[i][0] for i in pts]
+    ys = [landmarks[i][1] for i in pts]
+    return sum(xs) / len(xs), sum(ys) / len(ys)
 
 
 def mouth_openness(landmarks) -> float:

@@ -26,7 +26,7 @@ MODEL_PATH = Path(os.environ.get("FOCUSPROOF_MODEL", Path(__file__).resolve().pa
 HAND_MODEL_PATH = MODEL_PATH.with_name("hand_landmarker.task")
 
 # Subset of mesh points sent to the dashboard for drawing.
-EYE_IDX = (33, 133, 159, 145, 362, 263, 386, 374, 468, 473)
+EYE_IDX = (33, 133, 159, 145, 362, 263, 386, 374)
 # Coarse face-silhouette for the dashboard overlay.
 FACE_OVAL = (10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378,
              400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103)
@@ -76,6 +76,8 @@ class FaceAnalyzer:
             # in bursts; our debounce windows live in focus_rules, not here.
             running_mode=vision.RunningMode.IMAGE,
             num_faces=3,  # enough to notice a second person (talking / interacting)
+            # Iris landmarks (468-477) are needed for eye-gaze; without this
+            # option those indices do not exist and gaze reads as "looking away".
             output_face_blendshapes=False,
             output_facial_transformation_matrixes=False,
         )
@@ -202,11 +204,13 @@ class FaceAnalyzer:
             wrist_sum[0] += palm_x
             wrist_sum[1] += palm_y
             count += 1
-            # Near the face: palm within ~0.8 face-heights of the chin, centre-ish.
-            if abs(palm_x - face_cx) < 0.6 * face_h and -0.4 * face_h < (palm_y - chin_y) < 1.2 * face_h:
+            # Near the face: palm actually up by the chin/cheek. The old window
+            # reached 1.2 face-heights below the chin, which is the desk, so a
+            # hand resting on a book counted as "hand to chin".
+            if abs(palm_x - face_cx) < 0.45 * face_h and -0.25 * face_h < (palm_y - chin_y) < 0.35 * face_h:
                 near_face = True
-            # Near the work area: below the face, toward the bottom-centre of frame.
-            elif palm_y > chin_y + 0.3 * face_h and abs(palm_x - 0.5) < 0.35:
+            # Near the work area: clearly below the face, over the desk/page.
+            elif palm_y > chin_y + 0.35 * face_h and abs(palm_x - 0.5) < 0.35:
                 near_work = True
             # Extended away: far to one side of the face.
             if abs(palm_x - face_cx) > 1.1 * face_h:

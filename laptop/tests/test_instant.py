@@ -32,12 +32,19 @@ def test_single_frame_stranger_does_not_fire():
     assert o.active(1.0) is None
 
 
-def test_pickup_is_instant():
+def test_brief_pickup_is_tolerated():
+    """A momentary knock or lift is ignored."""
     o = InstantOverrides()
     o.on_pickup(10.0)
-    assert o.active(10.0) == "Phone picked up"
-    assert o.active(15.0) == "Phone picked up"
-    assert o.active(17.0) is None  # released after hold
+    assert o.active(10.0) is None
+    assert o.active(13.0) is None  # still under the 4 s grace
+
+
+def test_sustained_pickup_becomes_distraction():
+    o = InstantOverrides()
+    for i in range(25):  # repeated reports while shaking ~5 s
+        o.on_pickup(i * 0.2)
+    assert o.active(5.0) == "Phone picked up"
 
 
 def test_reset_clears_overrides():

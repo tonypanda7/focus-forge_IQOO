@@ -13,7 +13,7 @@ import com.focusproof.app.audio.NudgePlayer
 import com.focusproof.app.call.StarredCallListener
 import com.focusproof.app.data.Defaults
 import com.focusproof.app.data.Prefs
-import com.focusproof.app.dnd.DndController
+import com.focusproof.app.dnd.SilentModeController
 import com.focusproof.app.focus.PickupDetector
 import com.focusproof.app.ws.FocusEvent
 import com.focusproof.app.ws.FocusSocket
@@ -59,10 +59,10 @@ data class UiState(
     // setup toggles
     val blockedApps: Set<String> = Defaults.blockedApps,
     val starredContacts: List<String> = emptyList(),
-    val dndEnabled: Boolean = true,
+    val silentModeEnabled: Boolean = true,
     val callDetectionEnabled: Boolean = false,
     val accessibilityEnabled: Boolean = false,
-    val dndGranted: Boolean = false,
+    val dndGranted: Boolean = true,
 
     // live session
     val serverState: ServerState = ServerState(),
@@ -116,7 +116,7 @@ data class UiState(
 class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = Prefs(app)
-    private val dnd = DndController(app)
+    private val dnd = SilentModeController(app)
     private val tone = CalmTonePlayer(app)
     private val nudgePlayer = NudgePlayer(app)
 
@@ -315,7 +315,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (!enabled) callListener.stop() else startCallListener()
     }
 
-    fun setDndEnabled(enabled: Boolean) = _state.update { it.copy(dndEnabled = enabled) }
+    fun setDndEnabled(enabled: Boolean) = _state.update { it.copy(silentModeEnabled = enabled) }
 
     /** Explicit "silence now" button on the Setup screen. */
     fun enableDndNow() {
@@ -394,7 +394,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         Log.i("FocusProof", "Session ${System.currentTimeMillis()} starting")
 
         // F4: quiet the phone and arm the accessibility blocker.
-        if (s.dndEnabled) dnd.enable()
+        if (s.silentModeEnabled) dnd.enable()
         prefs.blockingSessionActive = true
         SessionService.start(getApplication())
 

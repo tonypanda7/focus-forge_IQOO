@@ -25,7 +25,10 @@ class InstantConfig:
     # After the second person leaves, keep the state this long so it does not
     # flicker back to blue the instant they turn away.
     second_face_hold_s: float = 3.0
-    # A pickup/shake event is honoured for this long.
+    # A pickup/shake event is tolerated for this long before it counts as
+    # distraction: a brief knock or lift is not "off task".
+    pickup_grace_s: float = 4.0
+    # Once it counts, keep the orb red this long.
     pickup_hold_s: float = 6.0
     # Sustained body movement (dancing, swaying, jumping) that must hold this
     # long before it counts, and how long it keeps the orb red afterwards.
@@ -42,6 +45,7 @@ class InstantOverrides:
         self.config = config or InstantConfig()
         self._second_face_since: float | None = None
         self._second_face_until: float = -1.0
+        self._pickup_started: float | None = None
         self._pickup_until: float = -1.0
         self._moving_since: float | None = None
         self._moving_until: float = -1.0
@@ -60,7 +64,16 @@ class InstantOverrides:
             self._second_face_since = None
 
     def on_pickup(self, t: float) -> None:
-        self._pickup_until = t + self.config.pickup_hold_s
+        """Note a pickup/shake. Only counts once it has lasted pickup_grace_s."""
+        if self._pickup_started is None:
+            self._pickup_started = t
+        if t - self._pickup_started >= self.config.pickup_grace_s:
+            self._pickup_until = t + self.config.pickup_hold_s
+
+    def clear_pickup(self, t: float) -> None:
+        """The phone is still again: reset the grace timer."""
+        if t >= self._pickup_until:
+            self._pickup_started = None
 
     def observe_motion(self, t: float, head_motion: float) -> None:
         """Feed per-frame body movement (0..1) to catch dancing/swaying/jumping."""
@@ -95,6 +108,7 @@ class InstantOverrides:
     def reset(self) -> None:
         self._second_face_since = None
         self._second_face_until = -1.0
+        self._pickup_started = None
         self._pickup_until = -1.0
         self._moving_since = None
         self._moving_until = -1.0

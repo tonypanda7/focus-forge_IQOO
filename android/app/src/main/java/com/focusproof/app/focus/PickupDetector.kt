@@ -140,6 +140,6 @@ class PickupDetector(
         private const val SHAKE_SPIKES = 4
         private const val SHAKE_WINDOW_MS = 1200L
         /** Cooldown between reports, so shaking does not spam the laptop. */
-        private const val DEBOUNCE_MS = 3000L
+        private const val DEBOUNCE_MS = 800L
     }
 }

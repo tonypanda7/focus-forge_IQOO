@@ -324,12 +324,13 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
             s.judge.set_mode(s.cfg.mode.key)
             s.log(t, "judge", f"LLM judging every {LLM_INTERVAL_S:.0f}s ({LLM_MODEL})")
     elif kind == "pickup":
-        # Immediate, no debounce (PRD section 5). This is a fact, so it bypasses
-        # the LLM and holds the orb red briefly (see InstantOverrides).
+        # A brief knock is tolerated; only sustained shaking counts as
+        # distraction (handled in InstantOverrides.pickup_grace_s).
         snap = s.engine.tick(s.elapsed(), Observation(picked_up=True))
         if s.instant is not None:
             s.instant.on_pickup(t)
-        s.log(t, "pickup", "Phone picked up")
+        s.last_pickup_at = t
+        s.log(t, "pickup", "Phone movement")
         await ws.send_text(json.dumps(_state_payload(s, snap)))
     elif kind == "call":
         s.engine.pause(t, "Call from starred contact")
@@ -420,6 +421,10 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
         # Dancing / swaying / jumping: sustained body movement clears in ~2 s
         # instead of waiting for the next model window.
         s.instant.observe_motion(t, float(getattr(res.obs, "head_motion", 0.0) or 0.0))
+        # The phone reports movement only while moving; if none has arrived for
+        # a moment it is still, so the shake grace timer restarts.
+        if s.last_pickup_at >= 0 and (t - s.last_pickup_at) > 1.5:
+            s.instant.clear_pickup(t)
 
     # One shared decision function keeps the orb identical for the phone,
     # the dashboard and the timeline.

@@ -96,7 +96,7 @@ second instead of 8:
 | Fact | Detection | Shows in |
 | --- | --- | --- |
 | A second person is in frame | MediaPipe face count >= 2 for 1 s | ~1 s |
-| Phone picked up / shaken | accelerometer spikes on the phone | ~0.1 s |
+| Phone shaken (sustained ≥ 4 s) | accelerometer spikes; brief knocks ignored | ~4 s |
 | Dancing / swaying / jumping | sustained face movement >= 2 s | ~2.4 s |
 
 When the evidence stops they release immediately (second person is held 3 s so
@@ -134,3 +134,16 @@ calm verdicts. `studying` and `thinking` both keep the orb blue.
 - If Ollama is down or returns prose instead of JSON, the system **falls back to
   the rule hint and never blocks**.
 - This is a prototype aid, not a medical or productivity diagnosis.
+
+
+## Fixes to signal accuracy
+
+- **Eyes**: the eye aspect ratio now uses MediaPipe's standard 6-point formula.
+  The previous 2-point version read too low, so open eyes looked closed.
+- **Gaze**: iris landmarks (468-477) do not exist unless the model is built with
+  them; relying on them made every frame look like "looking away". Eye position
+  is now computed from eye corners/lids, which always exist.
+- **Hand near face**: the window was a full face-height below the chin, so hands
+  on a book counted as "hand to chin". It now only covers the chin/cheek.
+- **Quiet mode**: uses the ringer silent setting, not Do Not Disturb, so the
+  calming music and the beep nudge still play.

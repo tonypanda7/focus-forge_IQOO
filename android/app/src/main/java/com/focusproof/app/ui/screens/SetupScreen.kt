@@ -247,10 +247,10 @@ fun SetupScreen(
             )
             FeatureRow(
                 icon = Icons.Filled.DoNotDisturbOn,
-                title = "Do Not Disturb",
-                subtitle = "Silences notifications during the block",
-                granted = perms.dndGranted(),
-                onFix = { perms.openDndSettings() },
+                title = "Silent mode",
+                subtitle = "Turns the ringer off; music and nudges still play",
+                granted = true,
+                onFix = { },
             )
             if (!perms.cameraGranted) {
                 Text(

@@ -182,13 +182,13 @@ fun ConfigScreen(state: UiState, viewModel: SessionViewModel) {
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     ToggleChip(
-                        label = "Do Not Disturb",
-                        checked = state.dndEnabled,
+                        label = "Silent mode",
+                        checked = state.silentModeEnabled,
                         accent = OrbColors.Break,
                         onCheckedChange = { viewModel.setDndEnabled(it) },
                     )
                     Text(
-                        if (state.dndGranted) "Silenced during the block" else "Grant DND on Setup",
+                        "Ringer off during the session; music and nudges still play",
                         style = Type.Caption,
                         color = AppColors.Muted,
                     )
