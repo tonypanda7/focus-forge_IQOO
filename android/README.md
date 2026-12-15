@@ -6,20 +6,43 @@ draws a coloured "focus orb" from the laptop's state, and runs the focus feature
 (app blocking, DND, thought parking, starred-call pause, calming music).
 
 - Package: `com.focusproof.app`
-- Version **0.2.0** — must be reinstalled on the phone (uninstalling is not
+- Version **0.3.0** — must be reinstalled on the phone (uninstalling is not
   needed; `adb install -r` or Android Studio Run will upgrade in place)
 - minSdk 26 · compileSdk/targetSdk 35 (compiles against the installed SDK 36)
 - Kotlin 2.2.20 (+ `org.jetbrains.kotlin.plugin.compose`) · AGP 8.13.2 · Gradle 8.13
 - Compose BOM 2025.12.01 · CameraX 1.7.0 · OkHttp 4.12.0 · ML Kit barcode-scanning 17.3.0
 
-### What's new in 0.2.0
+### What's new in 0.3.0 — calm, dark, focused redesign
+
+- **Every screen redesigned** (Setup, Config, Calibration, Session, Report) with a
+  small design system (`ui/Theme.kt` + `ui/components/Design.kt`): near-black
+  `#0B0F1A` canvas, `#141B2D` cards with a 1dp hairline border, accent `#2F6BFF`,
+  rounded 22–24dp corners, no heavy shadows.
+- **Calibration is now 5 s** (was 30 s): a centred progress ring with a large
+  "Look at your work" instruction, "Pretend you're reading" copy and a countdown
+  number inside the ring. The staged estimate laptop-side (if configured) is
+  unaffected; the phone's clock never exceeds 5 s.
+- **Hold-to-cancel is 5 s** (was 10 s): the full-width destructive bar at the
+  bottom of the Session screen.
+- **One way to end a session**: the hold-to-cancel bar. The separate
+  **End session** button has been removed. `endSession()` still exists in the
+  ViewModel (used by the report flow / timer expiry).
+- **Music and the Sound nudge are visible controls.** The three-dot (⋮) overflow
+  menu on the Session screen is gone. "Calming music" is now an action pill that
+  turns into "Stop music" with an animated equalizer; the "Sound nudge" toggle is
+  a visible chip on the same screen.
+- The automatic **music prompt** is an inline card on the Session screen
+  (**Yes, play** / **Not now**) instead of a modal alert.
+- The orb breathes gently in every state (slower periods, no bouncing).
+
+### Also in 0.2.0
 
 - **Sound nudge**: when the laptop's state has `nudge: true` (and optional
   `nudge_kind`), the phone plays a soft triple beep (~0.15 s tones, ~30 % media
   volume, not an alarm). It fires on the false→true edge and at most once per
-  20 s; silent while on break/on a call and when the **Sound nudge** chip
-  (⋮ menu on the Session screen) is off. The toggle is remembered.
-- **Calming music** button on the Session screen: starts/stops a soft looping
+  20 s; silent while on break/on a call and when the **Sound nudge** chip on the
+  Session screen is off. The toggle is remembered.
+- **Calming music** pill on the Session screen: starts/stops a soft looping
   ambient pad immediately (label switches to **Stop music** with a playing
   animation). The automatic "(music prompt) Yes" starts the *same* player, so
   the two never overlap; it stops at session end/cancel.
@@ -44,7 +67,7 @@ JAVA_HOME=$HOME/Android/jdk17 ANDROID_HOME=$HOME/Android/sdk ./gradlew :app:asse
 
 Requirements: **Android Studio** (Ladybug / Meerkat or newer) with JDK 17 and
 Android SDK Platform 35 (36 also works). The project is verified to build with
-the command below before each demo (last verified: 0.2.0, BUILD SUCCESSFUL).
+the command below before each demo (last verified: 0.3.0, BUILD SUCCESSFUL).
 
 1. *File → Open…* → select this `android/` folder.
 2. Studio creates the Gradle wrapper from `gradle/wrapper/gradle-wrapper.properties`
@@ -113,23 +136,22 @@ button exercises the same pause/resume path without a real call.
 | PRD | Demo step |
 | --- | --- |
 | **F1** Connect | Setup → **Scan QR** at the laptop dashboard, or type the URL → **Connect**. |
-| **F2 / F12** Calibration + work mode | Config → timer (**1 h 30 m** default, 5 min, **1 min demo**), two goals, mode **Screen / Book / Writing** → **Start 30 s calibration**. Countdown streams frames ("look at your work"); "Skip calibration and start now" skips. On start the app sends `config` then `start`. |
+| **F2 / F12** Calibration + work mode | Config → timer chips (**1.5 h** default, 5 min, **1 min**), work-mode cards **Screen / Book / Writing**, two goals → pinned **Start calibration →**. The 5-second countdown streams frames ("look at your work"); **Skip · start now** skips. On start the app sends `config` then `start`. |
 | **F3** Orb + self-view | Session: orb **deep blue** = focused, **amber** = drifting, **red** = distracted, **purple** = break. **Self-view** chip (top right) shows the mirrored front camera with a **red border when distracted**. Tap goals to tick (`goal_done`). Countdown is local and synced from `time_left`. |
 | **F3** Pickup | Pick the phone up — accelerometer sends `pickup` immediately (4 s debounce). |
-| **F3** Cancel | Bottom **Hold 10 s to cancel** bar → `cancel` + report. |
-| **F3** End | **End session** → `end` + report. |
+| **F3** Cancel | The **only** end control: bottom **Hold 5 s to cancel** bar → `cancel` + report. |
 | **F4** Blocking + DND | During a session open Instagram/TikTok/YouTube → overlay "This app is blocked". Notifications are silenced until the session ends. |
-| **F5** Starred call | Session **⋮ → Simulate starred call** (≈10 s pause, `call` … `call_end`). With call detection on, real calls do the same. |
-| **F7** Music prompt | When the laptop sets `music_prompt:true` the dialog *"Repeated distraction. Play calming music?"* appears → **Yes** starts the calming-music pad, **Not now** declines (`music_answer`). The **Calming music** button on the Session screen does the same thing at any time (tap again to stop). |
-| **0.2** Sound nudge | Nothing to press: when the laptop flags `nudge:true`, the phone beeps three soft times (max once per 20 s). Toggle with **⋮ → Sound nudge: on/off**. Silenced during breaks and calls. |
+| **F5** Starred call | Add contacts under Setup → **Starred contacts**; the demo **Simulate starred call** button lives there too (≈10 s pause, `call` … `call_end`). With call detection on, real calls do the same. |
+| **F7** Music prompt | When the laptop sets `music_prompt:true` an inline card *"A little drift…"* appears on the Session screen → **Yes, play** starts the calming-music pad, **Not now** declines (`music_answer`). The **Calming music** action pill does the same at any time (tap again to stop). |
+| **0.2** Sound nudge | Nothing to press: when the laptop flags `nudge:true`, the phone beeps three soft times (max once per 20 s). Toggle with the visible **Sound nudge ON/OFF** chip on the Session screen. Silenced during breaks and calls. |
 | **0.2** Why | The one-line judge text ("thinking · solving aloud") appears under the orb when the laptop sends `judge`. |
 | **F8** Report | Focus %, time, goals, parked thoughts, and (when the laptop sends its `report`) the focused/drifting/distracted/break breakdown. |
 | **F9** Break | **Break** button toggles `break` / `break_end`; orb turns purple; pickup detection pauses. |
 | **F13** Thought parking | **Park thought** → type → **Park it** (`thought` event), listed again in the report. |
 
-Suggested 60-second video: configure (1 min demo) → calibration → orb blue →
-look away until amber/red → self-view with red border → tick a goal → park a
-thought → Break (purple) → Simulate starred call → End → report.
+Suggested 60-second video: configure (1 min demo) → 5 s calibration → orb blue
+→ look away until amber/red → self-view with red border → tick a goal → park a
+thought → Break (purple) → calming music pill → hold-to-cancel (5 s) → report.
 
 ---
 
@@ -175,10 +197,11 @@ app/src/main/res/drawable, mipmap-anydpi*   launcher + notification icon
 app/src/main/java/com/focusproof/app/
   MainActivity.kt              single activity; owns the Compose tree and the camera PreviewView
   FocusProofApp.kt             Application
-  ui/Theme.kt                  dark Material3 theme, orb palette
+  ui/Theme.kt                  dark Material3 theme, orb palette, type/spacing tokens
+  ui/components/Design.kt      SectionCard, StatusPill, PillButton, ActionTile, ToggleChip, SegmentedChoice, ChoiceCard, CollapsibleCard, PrimaryButton
   ui/FocusProofRoot.kt         state-machine navigation + QR overlay
   ui/screens/…                 SetupScreen, ConfigScreen, CalibrationScreen, SessionScreen, ReportScreen
-  ui/components/…              Orb, GoalList, HoldToCancel (+ DemoChip, WideButton)
+  ui/components/…              Orb, GoalList, HoldToCancel (5 s), Design (design system)
   ws/FocusSocket.kt            OkHttp WebSocket (reconnect, queue, binary frames)
   ws/Protocol.kt               JSON models
   camera/CameraStreamer.kt     CameraX preview + ImageAnalysis → JPEG 480 px @5 fps

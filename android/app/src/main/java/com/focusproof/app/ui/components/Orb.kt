@@ -50,11 +50,12 @@ fun Orb(
     val color by animateColorAsState(targetValue = target, animationSpec = tween(700), label = "orbColor")
 
     val transition = rememberInfiniteTransition(label = "orbBreath")
+    // Gentle breathing only: slow and calm in every state (0.3 redesign).
     val period = when (state) {
-        FocusState.FOCUSED -> 4000
-        FocusState.DRIFTING -> 2200
-        FocusState.DISTRACTED -> 900
-        FocusState.BREAK -> 3000
+        FocusState.FOCUSED -> 5000
+        FocusState.DRIFTING -> 3800
+        FocusState.DISTRACTED -> 2800
+        FocusState.BREAK -> 4200
     }
     val breath by transition.animateFloat(
         initialValue = 0f,

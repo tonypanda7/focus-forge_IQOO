@@ -67,7 +67,7 @@ data class UiState(
     // live session
     val serverState: ServerState = ServerState(),
     val sessionStarted: Boolean = false,
-    val calibrationSecondsLeft: Int = 30,
+    val calibrationSecondsLeft: Int = 5,
     val localSecondsLeft: Int = 0,
     val localElapsed: Int = 0,
     val goals: List<Goal> = emptyList(),
@@ -341,7 +341,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     // ----------------------------------------------------------- session flow
 
-    /** Config -> calibration (F2/F12, 30 s countdown before the session). */
+    /** Config -> calibration (F2/F12, quick 5 s countdown before the session). */
     fun beginCalibration() {
         val s = _state.value
         val n = normaliseUrl(s.wsUrl)
@@ -473,7 +473,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         clockJob?.cancel()
     }
 
-    /** Held-to-confirm cancel (10 s): sends `cancel`, tears everything down. */
+    /** Held-to-confirm cancel (5 s, see HoldToCancel): sends `cancel`, tears everything down. */
     fun cancelSession() {
         if (_state.value.screen != Screen.SESSION) return
         socket.sendEvent(FocusEvent(FocusEvent.CANCEL))
@@ -570,7 +570,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         nudgePlayer.play()
     }
 
-    /** "Sound nudge" toggle on the Session screen (persisted). */
+    /** "Sound nudge" toggle chip on the Session screen (persisted, always visible). */
     fun setNudgeEnabled(enabled: Boolean) {
         prefs.nudgeEnabled = enabled
         _state.update { it.copy(nudgeEnabled = enabled) }
@@ -679,7 +679,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         if (accept) startMusic()
     }
 
-    /** The always-available "Calming music" button on the Session screen. */
+    /** The always-available "Calming music" pill on the Session screen. */
     fun toggleCalmingMusic() {
         if (_state.value.musicPlaying) stopMusic() else startMusic()
     }
@@ -751,7 +751,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
-        const val CALIBRATION_SECONDS = 30
+        const val CALIBRATION_SECONDS = 5
         private const val RECONNECT_MS = 2000L
         private const val MANUAL_RETRIES = 15
         private const val SIMULATED_CALL_MS = 10_000L

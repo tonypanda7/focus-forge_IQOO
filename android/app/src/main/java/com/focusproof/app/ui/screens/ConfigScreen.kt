@@ -1,218 +1,284 @@
 package com.focusproof.app.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.AutoStories
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Laptop
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.focusproof.app.data.Defaults
 import com.focusproof.app.session.SessionViewModel
 import com.focusproof.app.session.UiState
 import com.focusproof.app.ui.AppColors
 import com.focusproof.app.ui.OrbColors
+import com.focusproof.app.ui.Radius
+import com.focusproof.app.ui.Spacing
+import com.focusproof.app.ui.Type
+import com.focusproof.app.ui.components.ChoiceCard
+import com.focusproof.app.ui.components.PrimaryButton
+import com.focusproof.app.ui.components.SectionCard
+import com.focusproof.app.ui.components.SegmentedChoice
+import com.focusproof.app.ui.components.StatusPill
+import com.focusproof.app.ui.components.StatusTone
+import com.focusproof.app.ui.components.ToggleChip
 import com.focusproof.app.ws.WorkMode
 
 /** Timer presets: 90 min default, 5 min for testing, 1 min demo. */
 private data class Preset(val label: String, val seconds: Int)
 
 private val presets = listOf(
-    Preset("1 h 30 m", 90 * 60),
+    Preset("1.5 h", 90 * 60),
     Preset("5 min", 5 * 60),
-    Preset("1 min demo", 60),
+    Preset("1 min", 60),
 )
 
+private fun iconFor(mode: WorkMode): ImageVector = when (mode) {
+    WorkMode.SCREEN -> Icons.Filled.Laptop
+    WorkMode.BOOK -> Icons.Filled.AutoStories
+    WorkMode.WRITING -> Icons.Filled.Edit
+}
+
 /**
- * F12 (setup half): timer, two goals and the work mode that tells the laptop
- * what "looking at your work" means. Sent as the `config` message on start.
+ * F12 (setup half): what you're about to do. Timer as segmented chips, work
+ * mode as three selectable cards, two goals, and one big primary
+ * "Start calibration →" button pinned at the bottom. Secondary settings
+ * (blocked apps, quiet mode) live in an expandable section below.
  */
 @Composable
 fun ConfigScreen(state: UiState, viewModel: SessionViewModel) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { viewModel.backToSetup() }) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-            }
-            Text("Set up your session", style = MaterialTheme.typography.headlineSmall, color = Color.White)
-        }
+    var showExtras by remember { mutableStateOf(false) }
 
-        ConfigCard("Timer") {
-            Column {
-                presets.forEach { preset ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = state.durationSeconds == preset.seconds,
-                                role = Role.RadioButton,
-                                onClick = { viewModel.setDuration(preset.seconds) },
-                            )
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(
-                            selected = state.durationSeconds == preset.seconds,
-                            onClick = null,
+    Column(Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .statusBarsPadding()
+                .padding(horizontal = Spacing.lg),
+            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            // ---------------------------------------------------------- header
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = Spacing.sm),
+            ) {
+                IconButton(onClick = { viewModel.backToSetup() }, modifier = Modifier.size(36.dp)) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = AppColors.OnBackground,
+                    )
+                }
+                Spacer(Modifier.width(Spacing.sm))
+                Text("Plan your session", style = MaterialTheme.typography.headlineLarge)
+            }
+
+            // ----------------------------------------------------------- timer
+            SectionCard(title = "Timer") {
+                SegmentedChoice(
+                    options = presets.map { it.label to it.seconds },
+                    selected = state.durationSeconds,
+                    onSelect = { viewModel.setDuration(it) },
+                )
+                Text(
+                    "Focus happens in blocks. Start small if this is your first go.",
+                    style = Type.Subtle,
+                )
+            }
+
+            // ------------------------------------------------------- work mode
+            SectionCard(title = "What are you doing?") {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                    WorkMode.entries.forEach { mode ->
+                        ChoiceCard(
+                            title = mode.title,
+                            description = mode.hint,
+                            icon = iconFor(mode),
+                            selected = state.mode == mode,
+                            onClick = { viewModel.setMode(mode) },
+                            modifier = Modifier.weight(1f),
                         )
-                        Text(preset.label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
                     }
                 }
             }
-        }
 
-        ConfigCard("Goals") {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // ----------------------------------------------------------- goals
+            SectionCard(title = "Two goals for this block") {
                 OutlinedTextField(
                     value = state.goalInputs.getOrElse(0) { "" },
                     onValueChange = { viewModel.setGoal(0, it) },
                     label = { Text("Goal 1") },
                     placeholder = { Text("Read chapter 4") },
                     singleLine = true,
+                    shape = RoundedCornerShape(Radius.sm),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = state.goalInputs.getOrElse(1) { "" },
                     onValueChange = { viewModel.setGoal(1, it) },
-                    label = { Text("Goal 2") },
+                    label = { Text("Goal 2 (optional)") },
                     placeholder = { Text("Draft outline") },
                     singleLine = true,
+                    shape = RoundedCornerShape(Radius.sm),
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-        }
 
-        ConfigCard("Work mode") {
-            Column {
-                WorkMode.entries.forEach { mode ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .selectable(
-                                selected = state.mode == mode,
-                                role = Role.RadioButton,
-                                onClick = { viewModel.setMode(mode) },
-                            )
-                            .padding(vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = state.mode == mode, onClick = null)
-                        Column {
-                            Text(mode.title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                            Text(mode.hint, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
-                        }
+            // ---------------------------------------------- secondary settings
+            SectionCard(
+                title = "Session extras",
+                trailing = {
+                    TextButton(onClick = { showExtras = !showExtras }) {
+                        Text(if (showExtras) "Hide" else "Show", color = AppColors.Accent)
                     }
-                }
-            }
-        }
-
-        ConfigCard("Block during the session (F4)") {
-            Column {
-                Defaults.knownBlockedApps.forEach { (pkg, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .toggleable(
-                                value = state.blockedApps.contains(pkg),
-                                role = Role.Switch,
-                                onValueChange = { viewModel.toggleBlockedApp(pkg) },
-                            )
-                            .padding(vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(label, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-                            Text(pkg, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
-                        }
-                        Switch(
-                            checked = state.blockedApps.contains(pkg),
-                            onCheckedChange = null,
-                        )
-                    }
-                }
-                Text(
-                    "Needs the FocusProof accessibility service (see Setup).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.Muted,
-                )
-            }
-        }
-
-        ConfigCard("Quiet mode") {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Do Not Disturb", style = MaterialTheme.typography.bodyLarge, color = Color.White)
+                },
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    ToggleChip(
+                        label = "Do Not Disturb",
+                        checked = state.dndEnabled,
+                        accent = OrbColors.Break,
+                        onCheckedChange = { viewModel.setDndEnabled(it) },
+                    )
                     Text(
-                        if (state.dndGranted) "Silences notifications; restored at the end." else
-                            "Grant DND access on the Setup screen.",
-                        style = MaterialTheme.typography.bodySmall,
+                        if (state.dndGranted) "Silenced during the block" else "Grant DND on Setup",
+                        style = Type.Caption,
                         color = AppColors.Muted,
                     )
                 }
-                Switch(checked = state.dndEnabled, onCheckedChange = { viewModel.setDndEnabled(it) })
+                AnimatedVisibility(
+                    visible = showExtras,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                        Text("BLOCK DURING THE SESSION", style = Type.Label)
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(Radius.sm))
+                                .border(1.dp, AppColors.Border, RoundedCornerShape(Radius.sm)),
+                        ) {
+                            Column {
+                                Defaults.knownBlockedApps.forEachIndexed { index, (pkg, label) ->
+                                    if (index > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(AppColors.Border))
+                                    BlockedAppRow(
+                                        label = label,
+                                        checked = state.blockedApps.contains(pkg),
+                                        onToggle = { viewModel.toggleBlockedApp(pkg) },
+                                        modifier = Modifier.padding(horizontal = Spacing.md),
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            "Needs the FocusProof accessibility service (see Setup).",
+                            style = Type.Caption,
+                            color = AppColors.Muted,
+                        )
+                    }
+                }
             }
+
+            state.error?.let {
+                StatusPill(text = it, tone = StatusTone.Negative)
+            }
+            Spacer(Modifier.height(Spacing.xl))
         }
 
-        state.error?.let {
-            Text(it, color = OrbColors.Distracted, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        Button(
-            onClick = { viewModel.beginCalibration() },
+        // --------------------------------------------- pinned primary action
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .padding(top = 4.dp),
-            shape = RoundedCornerShape(28.dp),
+                .background(AppColors.Background)
+                .padding(horizontal = Spacing.lg, vertical = Spacing.md)
+                .navigationBarsPadding(),
         ) {
-            Text("Start 30 s calibration", style = MaterialTheme.typography.titleMedium)
+            PrimaryButton(
+                text = "Start calibration  →",
+                onClick = { viewModel.beginCalibration() },
+            )
+            Text(
+                "Just 5 seconds to learn your focus baseline.",
+                style = Type.Caption,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Spacing.sm),
+            )
         }
-        Spacer(Modifier.height(8.dp))
     }
 }
 
 @Composable
-private fun ConfigCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.Surface),
+private fun BlockedAppRow(
+    label: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = { onToggle() })
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            content()
-            Spacer(Modifier.width(2.dp))
-        }
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            color = AppColors.OnBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = null)
     }
 }
+

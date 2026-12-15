@@ -4,35 +4,37 @@ import android.Manifest
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DoNotDisturbOn
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,11 +44,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.focusproof.app.session.LinkStatus
@@ -55,16 +60,23 @@ import com.focusproof.app.session.SessionViewModel
 import com.focusproof.app.session.UiState
 import com.focusproof.app.ui.AppColors
 import com.focusproof.app.ui.OrbColors
+import com.focusproof.app.ui.Radius
+import com.focusproof.app.ui.Spacing
+import com.focusproof.app.ui.Type
+import com.focusproof.app.ui.components.CollapsibleCard
+import com.focusproof.app.ui.components.Hairline
+import com.focusproof.app.ui.components.PillButton
+import com.focusproof.app.ui.components.PrimaryButton
+import com.focusproof.app.ui.components.SectionCard
+import com.focusproof.app.ui.components.StatusPill
+import com.focusproof.app.ui.components.StatusTone
 
 /**
- * F1 Setup / Connect.
+ * F1 Setup / welcome.
  *
- * * Pair with the laptop: QR scan (F1) or manual ws:// URL.
- * * Permissions: one button requests CAMERA + ACTIVITY_RECOGNITION
- *   (+ READ_PHONE_STATE and notifications), with an explanation for the OEM
- *   "restricted settings" grey-out.
- * * Deep links for the grants Android never shows as a dialog:
- *   accessibility (app blocking) and DND policy access.
+ * One clear primary card ("Connect to laptop": URL + Scan QR + live status
+ * pill), then a collapsible "Permissions & features" card with one state chip
+ * and fix button per capability. Everything else is grouped below.
  */
 @Composable
 fun SetupScreen(
@@ -97,35 +109,37 @@ fun SetupScreen(
 
     var urlDraft by remember(state.wsUrl) { mutableStateOf(state.wsUrl) }
     var contactDraft by remember { mutableStateOf("") }
+    val requiredGranted = perms.cameraGranted && perms.activityRecognitionGranted
+    val featureCount = listOf(
+        requiredGranted,
+        perms.accessibilityEnabled(),
+        perms.dndGranted(),
+    ).count { it }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = Spacing.lg),
+        verticalArrangement = Arrangement.spacedBy(Spacing.md),
     ) {
-        Text("FocusProof", style = MaterialTheme.typography.headlineLarge, color = Color.White)
+        Spacer(Modifier.height(Spacing.lg))
+
+        // ---------------------------------------------------------- welcome
+        Text("FocusProof", style = Type.HeroTitle)
         Text(
-            "Stay on task without drifting into scrolling. Your laptop watches your focus; " +
-                "this phone streams your front camera and keeps you accountable.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = AppColors.Muted,
+            "Stay with your work. Your laptop watches your focus — this phone keeps you honest.",
+            style = Type.Subtle,
+            modifier = Modifier.padding(top = Spacing.xs, bottom = Spacing.sm),
         )
 
-        // ------------------------------------------------------------ connect
-        SectionCard(title = "1 · Pair with the laptop") {
-            val linkColor = when (state.link) {
-                LinkStatus.CONNECTED -> OrbColors.Focused
-                LinkStatus.CONNECTING -> OrbColors.Drifting
-                LinkStatus.RECONNECTING -> OrbColors.Distracted
-            }
-            val linkText = when (state.link) {
-                LinkStatus.CONNECTED -> "● Connected"
-                LinkStatus.CONNECTING -> "○ Connecting…"
-                LinkStatus.RECONNECTING -> "● Reconnecting…"
-            }
-            Text(linkText, color = linkColor, style = MaterialTheme.typography.titleSmall)
+        // ---------------------------------------------------------- connect
+        SectionCard(
+            title = "Connect to laptop",
+            trailing = { LinkPill(state.link) },
+        ) {
             OutlinedTextField(
                 value = urlDraft,
                 onValueChange = {
@@ -133,223 +147,280 @@ fun SetupScreen(
                     viewModel.setUrlDraft(it)
                 },
                 modifier = Modifier.fillMaxWidth(),
-                label = { Text("Laptop WebSocket URL") },
+                label = { Text("Laptop URL") },
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = FontFamily.Monospace),
+                shape = RoundedCornerShape(Radius.sm),
+                textStyle = TextStyle(fontFamily = FontFamily.Monospace, fontSize = Type.Subtle.fontSize),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 placeholder = { Text("ws://192.168.1.2:8000/ws") },
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { viewModel.connectWithUrl(urlDraft) },
-                    modifier = Modifier.weight(1f),
-                ) { Text("Connect") }
-                OutlinedButton(onClick = onScanQr, modifier = Modifier.weight(1f)) {
-                    Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(3.dp))
-                    Text("Scan QR")
-                }
-            }
-            Text(
-                "Tip: turn on the laptop hotspot, join it on the phone, then scan the QR code " +
-                    "shown at http://localhost:8000/ on the laptop.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.Muted,
+            PrimaryButton(
+                text = if (state.link == LinkStatus.CONNECTED) "Scan QR to re-pair" else "Scan QR code",
+                onClick = onScanQr,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Pause for starred calls", color = Color.White, style = MaterialTheme.typography.bodyLarge)
-                    Text(
-                        "Watches the call state (phone permission).",
-                        color = AppColors.Muted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                Switch(
-                    checked = state.callDetectionEnabled,
-                    onCheckedChange = { viewModel.setCallDetectionEnabled(it) },
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillButton(
+                    text = "Connect",
+                    onClick = { viewModel.connectWithUrl(urlDraft) },
+                )
+                Text(
+                    "or type the URL from the laptop dashboard",
+                    style = Type.Caption.copy(textAlign = TextAlign.Start),
+                    color = AppColors.Muted,
+                    maxLines = 2,
+                    modifier = Modifier.weight(1f),
                 )
             }
+            Text(
+                "Tip: join the laptop's hotspot first — the QR always has the right address.",
+                style = Type.Caption,
+                color = AppColors.Muted.copy(alpha = 0.85f),
+            )
         }
 
-        // -------------------------------------------------------- permissions
-        SectionCard(title = "2 · Permissions") {
-            PermRow("Camera", "Streams the front camera (~5 frames/s).", perms.cameraGranted)
-            PermRow(
-                "Physical activity",
-                "Detects \"Phone picked up\" (ACTIVITY_RECOGNITION).",
-                perms.activityRecognitionGranted,
-            )
-            PermRow(
-                "Phone state (optional)",
-                "Pauses the session for a call from a starred contact.",
-                perms.phoneStateGranted,
-            )
-            PermRow(
-                "Notifications (optional)",
-                "Shows the \"FocusProof is watching\" notice while streaming.",
-                perms.notificationsGranted,
-            )
-            Button(
-                onClick = {
-                    val list = buildList {
-                        add(Manifest.permission.CAMERA)
-                        add(Manifest.permission.ACTIVITY_RECOGNITION)
-                        add(Manifest.permission.READ_PHONE_STATE)
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            add(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                    }.toTypedArray()
-                    runtimeLauncher.launch(list)
+        // ------------------------------------------------------ permissions
+        CollapsibleCard(
+            title = "Permissions & features",
+            summary = summaryFor(requiredGranted, perms.accessibilityEnabled(), perms.dndGranted()),
+            trailingHeader = {
+                StatusPill(
+                    text = "$featureCount/3 ready",
+                    tone = when (featureCount) {
+                        3 -> StatusTone.Positive
+                        0 -> StatusTone.Negative
+                        else -> StatusTone.Warning
+                    },
+                )
+            },
+        ) {
+            Hairline()
+            FeatureRow(
+                icon = Icons.Filled.PhotoCamera,
+                title = "Camera",
+                subtitle = "Streams your front camera while you focus",
+                granted = perms.cameraGranted,
+                onFix = {
+                    runtimeLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.CAMERA,
+                            Manifest.permission.ACTIVITY_RECOGNITION,
+                            Manifest.permission.READ_PHONE_STATE,
+                        ) + if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            emptyArray()
+                        },
+                    )
                 },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Grant camera + activity recognition") }
-
+            )
+            FeatureRow(
+                icon = Icons.Filled.DirectionsRun,
+                title = "Activity",
+                subtitle = "Notices when you pick your phone up",
+                granted = perms.activityRecognitionGranted,
+                onFix = {
+                    runtimeLauncher.launch(
+                        arrayOf(Manifest.permission.CAMERA, Manifest.permission.ACTIVITY_RECOGNITION),
+                    )
+                },
+            )
+            FeatureRow(
+                icon = Icons.Filled.Notifications,
+                title = "Notifications",
+                subtitle = "Shows the \"is watching\" notice (optional)",
+                granted = perms.notificationsGranted,
+                onFix = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        onRequestNotificationPermission()
+                    }
+                },
+            )
+            FeatureRow(
+                icon = Icons.Filled.Shield,
+                title = "App blocking",
+                subtitle = "Accessibility overlay for blocked apps",
+                granted = perms.accessibilityEnabled(),
+                onFix = { perms.openAccessibilitySettings() },
+            )
+            FeatureRow(
+                icon = Icons.Filled.DoNotDisturbOn,
+                title = "Do Not Disturb",
+                subtitle = "Silences notifications during the block",
+                granted = perms.dndGranted(),
+                onFix = { perms.openDndSettings() },
+            )
             if (!perms.cameraGranted) {
                 Text(
-                    "Camera refused? If the toggle is greyed out: App info → menu (⋮) → " +
-                        "\"Allow restricted settings\", then grant it again.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = OrbColors.Drifting,
+                    "Greyed-out toggle? In App info, open the top-right menu → Allow restricted settings.",
+                    style = Type.Caption,
+                    color = AppColors.Warning.copy(alpha = 0.9f),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                PillButton(text = "App info", onClick = { perms.openAppInfo() })
+                PillButton(
+                    text = if (state.callDetectionEnabled) "Call pause on" else "Call pause off",
+                    selected = state.callDetectionEnabled,
+                    accent = OrbColors.Break,
+                    onClick = { viewModel.setCallDetectionEnabled(!state.callDetectionEnabled) },
                 )
             }
         }
 
-        // ------------------------------------------------------ system access
-        SectionCard(title = "3 · Android system access") {
-            SystemRow(
-                title = "App blocking (accessibility)",
-                description = "Shows the focus overlay when you open a blocked app.",
-                granted = perms.accessibilityEnabled(),
-                onOpen = { perms.openAccessibilitySettings() },
-            )
-            HorizontalDivider(color = Color(0x22FFFFFF))
-            SystemRow(
-                title = "Do Not Disturb access",
-                description = "Silences notifications for the session, restores them at the end.",
-                granted = perms.dndGranted(),
-                onOpen = { if (perms.dndGranted()) viewModel.enableDndNow() else perms.openDndSettings() },
-            )
-            HorizontalDivider(color = Color(0x22FFFFFF))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    "A toggle greyed out? Use the app's ⋮ menu → \"Allow restricted settings\".",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = AppColors.Muted,
-                    modifier = Modifier.weight(1f),
+        // ------------------------------------------------- starred contacts
+        CollapsibleCard(
+            title = "Starred contacts",
+            summary = "Calls from these pause your session",
+            trailingHeader = {
+                StatusPill(
+                    text = "${state.starredContacts.size}",
+                    tone = if (state.starredContacts.isEmpty()) StatusTone.Neutral else StatusTone.Accent,
                 )
-                TextButton(onClick = { perms.openAppInfo() }) { Text("App info") }
-            }
-        }
-
-        // -------------------------------------------------- starred contacts
-        SectionCard(title = "4 · Starred contact (call pause)") {
-            Text(
-                "Incoming calls from these numbers pause the session.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.Muted,
-            )
+            },
+        ) {
+            Hairline()
             state.starredContacts.forEach { contact ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
-                        Icons.Filled.CheckCircle,
+                        Icons.Filled.Person,
                         contentDescription = null,
                         tint = OrbColors.Break,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(16.dp),
                     )
-                    Spacer(Modifier.width(4.dp))
-                    Text(contact, color = Color.White, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { viewModel.removeStarredContact(contact) }) { Text("Remove") }
+                    Spacer(Modifier.width(Spacing.sm))
+                    Text(
+                        contact,
+                        color = AppColors.OnBackground,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    TextButton(onClick = { viewModel.removeStarredContact(contact) }) {
+                        Text("Remove", color = AppColors.Muted)
+                    }
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
                 OutlinedTextField(
                     value = contactDraft,
                     onValueChange = { contactDraft = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .widthIn(min = 0.dp),
+                    modifier = Modifier.weight(1f),
                     label = { Text("Name or number") },
                     singleLine = true,
+                    shape = RoundedCornerShape(Radius.sm),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                 )
-                Spacer(Modifier.width(8.dp))
-                Button(
+                PillButton(
+                    text = "Add",
+                    enabled = contactDraft.isNotBlank(),
                     onClick = {
                         viewModel.addStarredContact(contactDraft)
                         contactDraft = ""
                     },
-                    enabled = contactDraft.isNotBlank(),
-                ) { Text("Add") }
+                )
             }
             TextButton(onClick = { viewModel.simulateStarredCall() }) {
-                Text("Demo: simulate a starred call (during a session)")
+                Text("Demo: simulate a starred call", color = AppColors.Muted)
             }
         }
 
-        Button(
+        state.error?.let { StatusPill(text = it, tone = StatusTone.Negative) }
+
+        Spacer(Modifier.height(Spacing.sm))
+        PrimaryButton(
+            text = if (state.link == LinkStatus.CONNECTED) "Continue  →" else "Continue offline  →",
             onClick = { viewModel.goToConfig() },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp),
-            shape = RoundedCornerShape(28.dp),
+        )
+        Text(
+            if (state.link == LinkStatus.CONNECTED) {
+                "Laptop linked. Next: plan your focus block."
+            } else {
+                "Not linked yet — you can still run a session offline."
+            },
+            style = Type.Caption,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(Spacing.xl))
+    }
+}
+
+@Composable
+fun LinkPill(link: LinkStatus) {
+    when (link) {
+        LinkStatus.CONNECTED -> StatusPill("Connected", StatusTone.Positive)
+        LinkStatus.CONNECTING -> StatusPill("Connecting", StatusTone.Warning)
+        LinkStatus.RECONNECTING -> StatusPill("Reconnecting", StatusTone.Warning)
+    }
+}
+
+private fun summaryFor(camera: Boolean, accessibility: Boolean, dnd: Boolean): String {
+    val missing = listOfNotNull(
+        "camera & activity".takeUnless { camera },
+        "app blocking".takeUnless { accessibility },
+        "Do Not Disturb".takeUnless { dnd },
+    )
+    return if (missing.isEmpty()) "Everything is ready." else "Still needed: ${missing.joinToString(", ")}"
+}
+
+@Composable
+private fun FeatureRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    granted: Boolean,
+    onFix: () -> Unit,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(Radius.sm))
+                .background(if (granted) AppColors.SuccessSoft else AppColors.SurfaceHigh)
+                .border(
+                    1.dp,
+                    if (granted) AppColors.Success.copy(alpha = 0.35f) else AppColors.Border,
+                    RoundedCornerShape(Radius.sm),
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                if (state.link == LinkStatus.CONNECTED) "Next: configure session" else "Continue (offline)",
-                style = MaterialTheme.typography.titleMedium,
+            Icon(
+                if (granted) Icons.Filled.CheckCircle else icon,
+                contentDescription = null,
+                tint = if (granted) AppColors.Success else AppColors.Muted,
+                modifier = Modifier.size(17.dp),
             )
         }
-        Spacer(Modifier.height(24.dp))
-    }
-}
-
-@Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = AppColors.Surface),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White)
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
-        }
-    }
-}
-
-@Composable
-private fun PermRow(title: String, subtitle: String, granted: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = if (granted) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-            contentDescription = null,
-            tint = if (granted) OrbColors.Focused else AppColors.Muted,
-        )
-        Spacer(Modifier.width(6.dp))
-        Column {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
-        }
-    }
-}
-
-@Composable
-private fun SystemRow(
-    title: String,
-    description: String,
-    granted: Boolean,
-    onOpen: () -> Unit,
-) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+        Spacer(Modifier.width(Spacing.md))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge, color = Color.White)
-            Text(description, style = MaterialTheme.typography.bodySmall, color = AppColors.Muted)
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = AppColors.OnBackground)
+            Text(
+                subtitle,
+                style = Type.Caption.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Start),
+                color = AppColors.Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Spacer(Modifier.width(Spacing.sm))
         if (granted) {
-            AssistChip(onClick = onOpen, label = { Text("Quiet now") })
+            StatusPill("On", StatusTone.Positive)
         } else {
-            TextButton(onClick = onOpen) { Text("Enable") }
+            PillButton(
+                text = "Fix",
+                accent = AppColors.Accent,
+                onClick = onFix,
+            )
         }
     }
 }
