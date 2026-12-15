@@ -257,9 +257,11 @@ async def _handle_text(ws: WebSocket, s, payload: dict) -> None:
     elif kind == "cancel":
         s.cancelled = True
         s.log(t, "session", "Session cancelled (held 10 s)")
+        await ws.send_text(json.dumps({"type": "report", **s.report()}))
     elif kind == "end":
         s.engine.finalize(t)
         s.log(t, "session", "Session ended")
+        await ws.send_text(json.dumps({"type": "report", **s.report()}))
     elif kind == "frame_time":
         # Capture timestamp in epoch ms, sent just before its JPEG frame.
         s.pending_capture_ms = float(payload.get("ms", 0)) or None

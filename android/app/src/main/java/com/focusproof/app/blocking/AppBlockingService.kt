@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.focusproof.app.MainActivity
+import com.focusproof.app.data.Defaults
 import com.focusproof.app.data.Prefs
 
 /**
@@ -36,6 +37,7 @@ import com.focusproof.app.data.Prefs
 class AppBlockingService : AccessibilityService() {
 
     private var overlay: View? = null
+    private var blockedPackage: String? = null
     private lateinit var prefs: Prefs
 
     override fun onServiceConnected() {
@@ -58,6 +60,10 @@ class AppBlockingService : AccessibilityService() {
             hideOverlay()
             return
         }
+        // Leaving the blocked app (home / recents / another app) clears the overlay.
+        if (overlay != null && blockedPackage != null && pkg != blockedPackage) {
+            hideOverlay()
+        }
         if (prefs.blockedApps().contains(pkg)) {
             showOverlay(pkg)
         }
@@ -76,7 +82,7 @@ class AppBlockingService : AccessibilityService() {
     }
 
     private fun appLabel(pkg: String): String =
-        com.focusproof.app.data.Defaults.knownBlockedApps.firstOrNull { it.first == pkg }?.second ?: pkg
+        Defaults.knownBlockedApps.firstOrNull { it.first == pkg }?.second ?: pkg
 
     private fun showOverlay(pkg: String) {
         if (overlay != null) return
@@ -107,10 +113,12 @@ class AppBlockingService : AccessibilityService() {
             setPadding(0, dp(16), 0, dp(32))
         }
         val back = Button(this).apply {
+            isAllCaps = false
             text = "Back to FocusProof"
             setOnClickListener { launchApp() }
         }
         val end = Button(this).apply {
+            isAllCaps = false
             text = "End focus session"
             setOnClickListener {
                 prefs.blockingSessionActive = false
@@ -134,18 +142,18 @@ class AppBlockingService : AccessibilityService() {
             WindowManager.LayoutParams.MATCH_PARENT,
             type,
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON or
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.CENTER
         }
-        // Buttons need touch, so the window must be focusable-ish; the service
-        // window normally receives touch without focus. Remove NOT_FOCUSABLE so
-        // the buttons are hittable while the keyboard never appears (no input).
-        lp.flags = lp.flags and WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE.inv()
+        // Keep the window focusable: accessibility overlays of this kind are
+        // touchable, and focusable lets the two buttons receive taps.
         runCatching { wm.addView(root, lp) }
-            .onSuccess { overlay = root }
+            .onSuccess {
+                overlay = root
+                blockedPackage = pkg
+            }
     }
 
     private fun matchWrap(): LinearLayout.LayoutParams =
@@ -162,6 +170,7 @@ class AppBlockingService : AccessibilityService() {
         val wm = getSystemService(WINDOW_SERVICE) as WindowManager
         runCatching { wm.removeView(v) }
         overlay = null
+        blockedPackage = null
     }
 
     private fun launchApp() {

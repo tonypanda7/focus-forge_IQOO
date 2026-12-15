@@ -55,8 +55,15 @@ class CameraStreamer(
     @Volatile var frameHeight: Int = 0
         private set
 
-    /** Starts preview + analysis bound to the lifecycle owner's main looper. */
+    /** True while the camera is bound; start/stop must run on the main thread. */
+    private var started = false
+
+    /** Binds preview + analysis to the lifecycle owner. Idempotent. */
     fun start(context: android.content.Context, previewView: PreviewView) {
+        // Idempotent from the caller's point of view: repeated Composable
+        // effects may call this while the camera is already bound.
+        if (started) return
+        started = true
         val ctx = context.applicationContext
         // PreviewView fills the parent; the Compose side gives it a fixed box.
         previewView.layoutParams = ViewGroup.LayoutParams(
@@ -65,17 +72,18 @@ class CameraStreamer(
         )
         val future = ProcessCameraProvider.getInstance(ctx)
         future.addListener({
+            if (!started) return@addListener // stopped before the provider arrived
             try {
                 val p = future.get()
                 provider = p
-                bind(p, previewView, ctx)
+                bind(p, previewView)
             } catch (e: Exception) {
                 Log.e(TAG, "camera bind failed", e)
             }
         }, ContextCompat.getMainExecutor(ctx))
     }
 
-    private fun bind(p: ProcessCameraProvider, previewView: PreviewView, ctx: android.content.Context) {
+    private fun bind(p: ProcessCameraProvider, previewView: PreviewView) {
         val executor = analysisExecutor ?: Executors.newSingleThreadExecutor().also {
             analysisExecutor = it
         }
@@ -218,7 +226,10 @@ class CameraStreamer(
         return nv21
     }
 
+    /** Unbinds the camera and releases the analysis thread. Idempotent. */
     fun stop() {
+        if (!started) return
+        started = false
         try {
             provider?.unbindAll()
         } catch (_: Exception) {
@@ -227,6 +238,7 @@ class CameraStreamer(
         provider = null
         analysisExecutor?.shutdown()
         analysisExecutor = null
+        busy.set(false)
     }
 
     companion object {

@@ -1,7 +1,6 @@
 package com.focusproof.app.session
 
 import android.app.Application
-import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -10,7 +9,6 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.focusproof.app.audio.CalmTonePlayer
-import com.focusproof.app.blocking.BlockedApp
 import com.focusproof.app.call.StarredCallListener
 import com.focusproof.app.data.Defaults
 import com.focusproof.app.data.Prefs
@@ -18,7 +16,6 @@ import com.focusproof.app.dnd.DndController
 import com.focusproof.app.focus.PickupDetector
 import com.focusproof.app.ws.FocusEvent
 import com.focusproof.app.ws.FocusSocket
-import com.focusproof.app.ws.FocusState
 import com.focusproof.app.ws.ServerReport
 import com.focusproof.app.ws.ServerState
 import com.focusproof.app.ws.SessionConfig
@@ -61,6 +58,7 @@ data class UiState(
     val blockedApps: Set<String> = Defaults.blockedApps,
     val starredContacts: List<String> = emptyList(),
     val dndEnabled: Boolean = true,
+    val callDetectionEnabled: Boolean = false,
     val accessibilityEnabled: Boolean = false,
     val dndGranted: Boolean = false,
 
@@ -122,6 +120,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var clockJob: Job? = null
     private var reconnectJob: Job? = null
     private var musicRequestedAt = 0L
+    private var lastClockUpdate = 0L
+    private var musicPromptOpen = false
     private var sessionStartElapsedMs = 0L
     private var sessionDurationS = 90 * 60
 
@@ -130,12 +130,17 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             it.copy(
                 starredContacts = prefs.starredContacts().toList(),
                 blockedApps = prefs.blockedApps(),
+                callDetectionEnabled = prefs.callDetectionEnabled,
                 dndGranted = dnd.isEnabled(),
                 accessibilityEnabled = false,
             )
         }
         socket.listener = object : FocusSocket.Listener {
-            override fun onConnected() = post { setLink(LinkStatus.CONNECTED) }
+            override fun onConnected() = post {
+                setLink(LinkStatus.CONNECTED)
+                handshake()
+            }
+
             override fun onDisconnected(reason: String) = post {
                 setLink(if (_state.value.screen == Screen.SESSION) LinkStatus.RECONNECTING else LinkStatus.CONNECTING)
                 scheduleReconnect()
@@ -163,16 +168,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
      * session is live is handled by [scheduleReconnect].
      */
     fun connect() {
-        val url = _state.value.wsUrl
         setLink(LinkStatus.CONNECTING)
-        socket.connect(url)
-        // One retry shortly after launch if the laptop was not reachable yet
-        // (e.g. the user toggled the hotspot).
-        main.postDelayed({
-            if (!socket.isConnected && _state.value.screen == Screen.SETUP) {
-                socket.connect(_state.value.wsUrl)
-            }
-        }, RECONNECT_MS)
+        socket.connectSafely(_state.value.wsUrl)
     }
 
     /** Manual "connect" button: (re)connects and retries in the background. */
@@ -185,7 +182,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                     setLink(LinkStatus.CONNECTED)
                     return@launch
                 }
-                socket.connect(_state.value.wsUrl)
+                socket.connectSafely(_state.value.wsUrl)
                 attempts++
                 delay(RECONNECT_MS)
             }
@@ -204,7 +201,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 if (socket.isConnected) return@launch
                 if (screen == Screen.SESSION || screen == Screen.CALIBRATION) {
                     // Frames/events are cheap to retry: just try again forever.
-                    socket.connect(_state.value.wsUrl)
+                    socket.connectSafely(_state.value.wsUrl)
                 } else {
                     return@launch
                 }
@@ -217,9 +214,12 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     /** Updates the editable field without connecting. */
     fun setUrlDraft(url: String) = _state.update { it.copy(wsUrl = url) }
 
+    /** Normalises, persists and reflects the URL in state. */
     fun updateWsUrl(url: String) {
         val normalised = normaliseUrl(url)
-        _state.update { it.copy(wsUrl = normalised, error = if (normalised.isEmpty()) "Enter a ws:// URL" else null) }
+        _state.update {
+            it.copy(wsUrl = normalised, error = if (normalised.isEmpty()) "Enter a ws:// URL" else null)
+        }
         prefs.wsUrl = normalised
     }
 
@@ -235,7 +235,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Called by the QR scanner with the raw decoded text. */
     fun onQrScanned(text: String) {
-        val url = extractWsUrl(text) ?: run {
+        val url = extractWsUrl(text)
+        if (url == null) {
             _state.update { it.copy(showQr = false, error = "That QR code is not a FocusProof link") }
             return
         }
@@ -280,31 +281,35 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun removeStarredContact(value: String) {
-        val next = prefs.starredContacts().apply { remove(value) }
+        val next = prefs.starredContacts()
+        next.remove(value)
         prefs.setStarredContacts(next)
         callListener.setStarred(next)
         _state.update { it.copy(starredContacts = next.toList()) }
     }
 
+    /** "Starred calls" toggle from the Setup screen (devices with the perm). */
     fun setCallDetectionEnabled(enabled: Boolean) {
         prefs.callDetectionEnabled = enabled
-        if (enabled) startCallListener() else callListener.stop()
+        _state.update { it.copy(callDetectionEnabled = enabled) }
+        if (!enabled) callListener.stop() else startCallListener()
     }
 
     fun setDndEnabled(enabled: Boolean) = _state.update { it.copy(dndEnabled = enabled) }
 
+    /** Explicit "silence now" button on the Setup screen. */
+    fun enableDndNow() {
+        if (!dnd.isEnabled()) {
+            dnd.requestAccess()
+            showToast("Allow FocusProof to control Do Not Disturb")
+            return
+        }
+        dnd.enable()
+        showToast("Do Not Disturb on; it turns off when the session ends")
+    }
+
     fun requestDndAccess() = dnd.requestAccess()
 
-    fun requestAccessibility() {
-        val ctx = getApplication<Application>()
-        runCatching {
-            ctx.startActivity(
-                Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-            )
-        }
-    }
 
     /** Re-reads permissions granted outside the app (onResume). */
     fun refreshSystemGrants() {
@@ -364,8 +369,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
         sessionStartElapsedMs = SystemClock.elapsedRealtime()
         sessionDurationS = s.durationSeconds
-        sessionId = "fp-" + System.currentTimeMillis()
-        prefs.sessionId = sessionId
+        // The accessibility service only needs the boolean flag below; the
+        // session id is useful when logging two phones against one laptop.
+        Log.i("FocusProof", "Session ${System.currentTimeMillis()} starting")
 
         // F4: quiet the phone and arm the accessibility blocker.
         if (s.dndEnabled) dnd.enable()
@@ -375,6 +381,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         pickup.resetBaseline()
         pickup.armed = true
         musicRequestedAt = 0L
+        musicPromptOpen = false
+        lastClockUpdate = System.currentTimeMillis()
 
         _state.update {
             it.copy(
@@ -391,14 +399,15 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         startClock()
     }
 
-    private var sessionId = ""
-
     private fun startClock() {
         clockJob?.cancel()
         clockJob = viewModelScope.launch {
             while (isActive) {
                 val elapsed = ((SystemClock.elapsedRealtime() - sessionStartElapsedMs) / 1000).toInt()
                 val left = (sessionDurationS - elapsed).coerceAtLeast(0)
+                // Count down locally; the laptop's time_left is authoritative and
+                // overwrites this on every state message (see onServerState).
+                lastClockUpdate = System.currentTimeMillis()
                 _state.update { it.copy(localElapsed = elapsed, localSecondsLeft = left) }
                 if (left <= 0) {
                     endSession()
@@ -406,6 +415,27 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 delay(1000)
             }
+        }
+    }
+
+    /**
+     * On (re)connect during an active session the laptop has forgotten the
+     * config, so resend it plus `start` + `break`/`call` if we are paused.
+     */
+    private fun handshake() {
+        val s = _state.value
+        if (s.screen != Screen.SESSION && s.screen != Screen.CALIBRATION) return
+        socket.sendConfig(SessionConfig(s.mode, s.durationSeconds, s.goals.map { it.text }))
+        socket.sendEvent(FocusEvent(FocusEvent.START))
+        s.goals.forEachIndexed { index, goal ->
+            if (goal.done) socket.sendEvent(FocusEvent(FocusEvent.GOAL_DONE, JSONObject().put("goal", index)))
+        }
+        s.thoughts.forEach {
+            socket.sendEvent(FocusEvent(FocusEvent.THOUGHT, JSONObject().put("text", it.text)))
+        }
+        when (s.paused?.kind) {
+            "break" -> socket.sendEvent(FocusEvent(FocusEvent.BREAK))
+            "call" -> socket.sendEvent(FocusEvent(FocusEvent.CALL))
         }
     }
 
@@ -429,7 +459,6 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun finishSession(cancelled: Boolean) {
         clockJob?.cancel()
-        pickup.armed = false
         tone.stop()
         dnd.restore()
         prefs.blockingSessionActive = false
@@ -471,13 +500,25 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------- live state
 
     private fun onServerState(next: ServerState) {
+        val musicAccepted = _state.value.musicPlaying
+        if (next.musicPrompt && !musicPromptOpen && !musicAccepted &&
+            System.currentTimeMillis() - musicRequestedAt > MUSIC_COOLDOWN_MS
+        ) {
+            musicPromptOpen = true
+            _state.update { it.copy(serverState = next, musicPromptVisible = true) }
+            return
+        }
+        val now = System.currentTimeMillis()
         _state.update { s ->
-            val showPrompt = next.musicPrompt && !s.musicPromptVisible &&
-                SystemClock.elapsedRealtime() - musicRequestedAt > 20_000
             s.copy(
                 serverState = next,
-                musicPromptVisible = showPrompt,
-                localSecondsLeft = if (next.timeLeft > 0) next.timeLeft else s.localSecondsLeft,
+                // Trust the laptop's countdown only if our clock has not ticked
+                // more recently (the laptop reports time_left each 250 ms).
+                localSecondsLeft = if (now - lastClockUpdate < 400 && next.timeLeft > 0) {
+                    next.timeLeft
+                } else {
+                    s.localSecondsLeft
+                },
             )
         }
     }
@@ -541,7 +582,11 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onStarredCall(who: String) {
         post {
-            if (_state.value.screen != Screen.SESSION || _state.value.paused != null) return@post
+            if (_state.value.screen != Screen.SESSION) {
+                showToast("Start a session first, then calls pause it")
+                return@post
+            }
+            if (_state.value.paused != null) return@post
             socket.sendEvent(FocusEvent(FocusEvent.CALL))
             _state.update { it.copy(paused = PausedReason("call", "On a call with $who"), callActive = true) }
             setPickupArmed(false)
@@ -567,13 +612,22 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ music
 
     fun answerMusic(accept: Boolean) {
-        socket.sendEvent(FocusEvent(FocusEvent.MUSIC_ANSWER, JSONObject().put("accept", accept)))
-        musicRequestedAt = SystemClock.elapsedRealtime()
+        musicPromptOpen = false
         if (accept) {
-            tone.start()
-            _state.update { it.copy(musicPromptVisible = false, musicPlaying = true) }
-        } else {
-            _state.update { it.copy(musicPromptVisible = false) }
+            // The laptop uses music_prompt as a one-shot offer; only the phone
+            // needs to track whether audio is actually playing.
+            _state.update { it.copy(musicPlaying = true) }
+        }
+        musicRequestedAt = System.currentTimeMillis()
+        _state.update { it.copy(musicPromptVisible = false) }
+        socket.sendEvent(FocusEvent(FocusEvent.MUSIC_ANSWER, JSONObject().put("accept", accept)))
+        if (accept) {
+            try {
+                tone.start()
+            } catch (e: Exception) {
+                stopMusic()
+                showToast("Could not play audio: ${e.message}")
+            }
         }
     }
 
@@ -637,6 +691,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private const val MANUAL_RETRIES = 15
         private const val SIMULATED_CALL_MS = 10_000L
         private const val FINAL_REPORT_GRACE_MS = 800L
+        private const val MUSIC_COOLDOWN_MS = 20_000L
 
         /** Accepts "192.168.1.2:8000", "http://...", full ws URLs; returns a ws:// URL. */
         fun normaliseUrl(raw: String): String {

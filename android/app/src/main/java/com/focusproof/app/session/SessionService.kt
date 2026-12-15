@@ -11,7 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
-import com.focusproof.app.MainActivity
+import androidx.core.content.ContextCompat
 import com.focusproof.app.R
 
 /**
@@ -30,7 +30,7 @@ class SessionService : Service() {
         val open = PendingIntent.getActivity(
             this,
             0,
-            Intent(this, MainActivity::class.java),
+            Intent(this, com.focusproof.app.MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -76,16 +76,24 @@ class SessionService : Service() {
         private const val NOTIFICATION_ID = 42
 
         fun start(context: Context) {
-            val intent = Intent(context, SessionService::class.java)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            val intent = Intent(context, SessionService::class.java).setAction(ACTION_START)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    ContextCompat.startForegroundService(context, intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (e: Exception) {
+                // Background start restrictions (rare during a foreground session);
+                // the session still works, only the notification is missing.
+                android.util.Log.w("SessionService", "start failed: ${e.message}")
             }
         }
 
         fun stop(context: Context) {
             context.stopService(Intent(context, SessionService::class.java))
         }
+
+        private const val ACTION_START = "com.focusproof.app.START_SESSION"
     }
 }

@@ -49,9 +49,12 @@ class FocusSocket(
 
     fun connect(url: String) {
         disconnect()
-        connecting.set(true)
         pendingText.clear()
+        // OkHttp parses and validates the URL inside Request.Builder.url();
+        // a malformed URL throws IllegalArgumentException here, which is
+        // caught by connectSafely() below.
         val req = Request.Builder().url(url).build()
+        connecting.set(true)
         socket = client.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 connecting.set(false)
@@ -107,6 +110,19 @@ class FocusSocket(
             ws.send(text)
         } else {
             synchronized(pendingText) { pendingText.addLast(text) }
+        }
+    }
+
+    /**
+     * connect() that never throws on a bad URL (OkHttp throws IAE for e.g.
+     * "ws://" without a host). Reports the failure through the listener.
+     */
+    fun connectSafely(url: String) {
+        try {
+            connect(url)
+        } catch (e: IllegalArgumentException) {
+            connecting.set(false)
+            listener?.onDisconnected("Bad URL: ${e.message}")
         }
     }
 
