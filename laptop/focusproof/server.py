@@ -31,6 +31,7 @@ from fastapi.staticfiles import StaticFiles
 from .focus_rules import Observation, State, WorkMode
 from .session import SessionConfig, Thought, new_session, start_session
 from .vision import FaceAnalyzer
+from .drift import suggest_break
 
 HERE = Path(__file__).resolve().parent
 STATIC = HERE / "static"
@@ -141,6 +142,21 @@ async def api_state() -> dict:
 @app.get("/api/report")
 async def api_report() -> dict:
     return _state["session"].report()
+
+
+@app.get("/api/drift")
+async def api_drift() -> dict:
+    """F14: drift pattern from labelled sample history."""
+    s = _state["session"]
+    return suggest_break(s.elapsed() / 60.0)
+
+
+@app.post("/api/drift/clock")
+async def api_drift_clock(minutes: float = 27.0) -> dict:
+    """Demo helper: pretend the session has been running for N minutes."""
+    s = _state["session"]
+    s.t0 = time.monotonic() - minutes * 60.0
+    return suggest_break(minutes)
 
 
 def _last_label(s) -> str:

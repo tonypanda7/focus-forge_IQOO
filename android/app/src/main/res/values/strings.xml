@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">FocusProof</string>
+    <string name="accessibility_service_label">FocusProof app blocking</string>
+    <string name="accessibility_service_description">FocusProof notices when you open an app you chose to block during a focus session. It never reads the contents of your screen.</string>
+    <string name="notification_channel_session">Focus session</string>
+    <string name="notification_session_title">FocusProof is watching your focus</string>
+    <string name="notification_session_text">Streaming your front camera to your laptop</string>
+</resources>

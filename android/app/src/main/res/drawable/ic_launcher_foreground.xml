@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simple "focus orb" launcher foreground: a blue ring with a small dot. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#1B3FD6"
+        android:pathData="M54,30 a24,24 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#7C6CFF"
+        android:pathData="M54,38 a16,16 0 1,0 0.01,0 z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,48 a6,6 0 1,0 0.01,0 z" />
+</vector>

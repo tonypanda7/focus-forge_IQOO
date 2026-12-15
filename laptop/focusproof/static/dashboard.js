@@ -107,5 +107,16 @@ function drawTimeline(rows) {
 const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const fmt = (t) => `${String(Math.floor(t / 60)).padStart(2, "0")}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
 
+async function pollDrift() {
+  try {
+    const d = await fetch("/api/drift", { cache: "no-store" }).then((r) => r.json());
+    $("drift").innerHTML = d.suggest
+      ? `<b style="color:#f5a524">Break suggested now.</b> ${esc(d.reason)}`
+      : esc(d.reason) + " <span class='muted'>(labelled sample history)</span>";
+  } catch (e) { /* ignore */ }
+  setTimeout(pollDrift, 5000);
+}
+
 fetch("/api/meta").then((r) => r.json()).then((m) => ($("wsurl").textContent = m.ws_url)).catch(() => {});
 fetchState();
+pollDrift();

@@ -86,6 +86,7 @@ class Session:
             counts[row["state"]] = counts.get(row["state"], 0) + 1
         total = sum(counts.values()) or 1
         return {
+            "type": "report",
             "focus_percent": round(self.engine.focus_percent, 1),
             "duration_s": round(self.elapsed(), 1),
             "goals_done": sum(1 for g in self.goals_done if g),
