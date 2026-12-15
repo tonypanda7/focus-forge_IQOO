@@ -110,7 +110,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private val socket = FocusSocket()
     private val main = Handler(Looper.getMainLooper())
 
-    private val pickup = PickupDetector(app) { onPickupDetected() }
+    private val pickup = PickupDetector(app, onPickup = { onPickupDetected() })
     private val callListener = StarredCallListener(
         app,
         onCallStart = { who -> onStarredCall(who) },
