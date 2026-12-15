@@ -47,3 +47,46 @@ def test_reset_clears_overrides():
     o.on_pickup(1.0)
     o.reset()
     assert o.active(2.0) is None
+
+
+# --------------------------------------------------------------- dancing/motion
+
+
+def _feed_motion(o: InstantOverrides, value: float, seconds: float, step: float = 0.2) -> float | None:
+    """Feed constant motion at 5 fps; return the time it first goes red."""
+    t, fired = 0.0, None
+    while t < seconds:
+        o.observe_motion(t, value)
+        if o.active(t) is not None and fired is None:
+            fired = t
+        t += step
+    return fired
+
+
+def test_dancing_goes_red_quickly():
+    o = InstantOverrides()
+    fired = _feed_motion(o, 0.7, 6.0)
+    assert fired is not None
+    assert fired <= 2.5, f"dancing took {fired}s, want ~2s"
+
+
+def test_reading_is_not_dancing():
+    o = InstantOverrides()
+    assert _feed_motion(o, 0.1, 6.0) is None
+
+
+def test_brief_shake_is_not_dancing():
+    o = InstantOverrides()
+    # 1.5 s of strong motion, then still: below the 2 s motion_s threshold.
+    for i in range(8):
+        o.observe_motion(i * 0.2, 0.7)
+    assert o.active(1.6) is None
+    for i in range(8, 40):
+        o.observe_motion(i * 0.2, 0.1)
+    assert o.active(7.8) is None
+
+
+def test_motion_reason_text():
+    o = InstantOverrides()
+    _feed_motion(o, 0.7, 4.0)
+    assert o.active(2.2) == "Moving around a lot"

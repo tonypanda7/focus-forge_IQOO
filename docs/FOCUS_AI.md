@@ -97,6 +97,7 @@ second instead of 8:
 | --- | --- | --- |
 | A second person is in frame | MediaPipe face count >= 2 for 1 s | ~1 s |
 | Phone picked up / shaken | accelerometer spikes on the phone | ~0.1 s |
+| Dancing / swaying / jumping | sustained face movement >= 2 s | ~2.4 s |
 
 When the evidence stops they release immediately (second person is held 3 s so
 it does not flicker). Everything else still goes through the LLM.

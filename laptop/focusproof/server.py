@@ -417,6 +417,9 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
     # without waiting for the next LLM judgement.
     if s.instant is not None and not s.engine.paused:
         s.instant.observe_faces(t, int(getattr(res.obs, "faces", 1) or 1))
+        # Dancing / swaying / jumping: sustained body movement clears in ~2 s
+        # instead of waiting for the next model window.
+        s.instant.observe_motion(t, float(getattr(res.obs, "head_motion", 0.0) or 0.0))
 
     # One shared decision function keeps the orb identical for the phone,
     # the dashboard and the timeline.

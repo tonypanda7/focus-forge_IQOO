@@ -27,6 +27,12 @@ class InstantConfig:
     second_face_hold_s: float = 3.0
     # A pickup/shake event is honoured for this long.
     pickup_hold_s: float = 6.0
+    # Sustained body movement (dancing, swaying, jumping) that must hold this
+    # long before it counts, and how long it keeps the orb red afterwards.
+    motion_s: float = 2.0
+    motion_hold_s: float = 3.0
+    # Per-frame movement (0..1) above this counts as "moving a lot".
+    motion_threshold: float = 0.45
 
 
 class InstantOverrides:
@@ -37,6 +43,8 @@ class InstantOverrides:
         self._second_face_since: float | None = None
         self._second_face_until: float = -1.0
         self._pickup_until: float = -1.0
+        self._moving_since: float | None = None
+        self._moving_until: float = -1.0
         self._reason = ""
 
     # ------------------------------------------------------------------ input
@@ -54,6 +62,20 @@ class InstantOverrides:
     def on_pickup(self, t: float) -> None:
         self._pickup_until = t + self.config.pickup_hold_s
 
+    def observe_motion(self, t: float, head_motion: float) -> None:
+        """Feed per-frame body movement (0..1) to catch dancing/swaying/jumping."""
+        strong = head_motion >= self.config.motion_threshold
+        if strong:
+            if self._moving_since is None:
+                self._moving_since = t
+            if t - self._moving_since >= self.config.motion_s:
+                self._moving_until = t + self.config.motion_hold_s
+        else:
+            # A single still frame should not break a dance; only reset the
+            # streak once the hold window has also elapsed.
+            if self._moving_since is not None and t >= self._moving_until:
+                self._moving_since = None
+
     # ----------------------------------------------------------------- output
 
     def active(self, t: float) -> str | None:
@@ -64,9 +86,15 @@ class InstantOverrides:
             return "Another person is here"
         if t < self._second_face_until:
             return "Another person is here"
+        if self._moving_since is not None and t - self._moving_since >= self.config.motion_s:
+            return "Moving around a lot"
+        if t < self._moving_until:
+            return "Moving around a lot"
         return None
 
     def reset(self) -> None:
         self._second_face_since = None
         self._second_face_until = -1.0
         self._pickup_until = -1.0
+        self._moving_since = None
+        self._moving_until = -1.0
