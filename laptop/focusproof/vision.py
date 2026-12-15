@@ -52,7 +52,9 @@ class FaceAnalyzer:
         base = mp_python.BaseOptions(model_asset_path=str(model_path))
         self._opts = vision.FaceLandmarkerOptions(
             base_options=base,
-            running_mode=vision.RunningMode.VIDEO,
+            # IMAGE mode is stateless and robust to frames arriving over a link
+            # in bursts; our debounce windows live in focus_rules, not here.
+            running_mode=vision.RunningMode.IMAGE,
             num_faces=1,
             output_face_blendshapes=False,
             output_facial_transformation_matrixes=False,
@@ -75,8 +77,8 @@ class FaceAnalyzer:
             return FrameResult(obs=Observation(face=False))
         rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
         h, w = rgb.shape[:2]
-        image = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb)
-        result = self._lm.detect_for_video(image, ts_ms)
+        image = self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
+        result = self._lm.detect(image)
 
         if not result.face_landmarks:
             return FrameResult(obs=Observation(face=False), width=w, height=h)

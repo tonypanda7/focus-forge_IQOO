@@ -79,6 +79,11 @@ async def phone_mirror() -> str:
     return (STATIC / "phone.html").read_text()
 
 
+@app.get("/report", response_class=HTMLResponse)
+async def report_page() -> str:
+    return (STATIC / "report.html").read_text()
+
+
 @app.get("/qr.png")
 async def qr_png() -> Response:
     import qrcode

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FocusProof · report</title>
+<link rel="stylesheet" href="/static/style.css" />
+<style>
+  .wrap { max-width: 760px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .kpis { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; text-align: center; }
+  .kpi b { display: block; font-size: 34px; }
+  .kpi span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  #big { width: 100%; height: 90px; }
+</style>
+</head>
+<body>
+<header><div class="brand"><span class="dot"></span> FocusProof <small>session report</small></div><a class="btn" href="/" style="margin:0">Back to dashboard</a></header>
+<div class="wrap">
+  <div class="kpis">
+    <div class="kpi"><b id="focus">0%</b><span>Focus</span></div>
+    <div class="kpi"><b id="goals">0/0</b><span>Goals</span></div>
+    <div class="kpi"><b id="dur">0s</b><span>Duration</span></div>
+  </div>
+  <div class="card"><h2>Replay timeline</h2><canvas id="big"></canvas>
+    <div class="legend"><span class="sw focused"></span>focused <span class="sw drifting"></span>drifting <span class="sw distracted"></span>distracted <span class="sw break"></span>break/call</div>
+  </div>
+  <div class="card"><h2>Thoughts parked</h2><ul id="thoughts" class="thoughts"></ul></div>
+  <div class="card"><h2>Event log</h2><ul id="events" class="log"></ul></div>
+</div>
+<script>
+  const colors = { focused: "#1b3fd6", drifting: "#f5a524", distracted: "#e5484d", break: "#7c6cff" };
+  fetch("/api/report").then((r) => r.json()).then((r) => {
+    document.getElementById("focus").textContent = r.focus_percent + "%";
+    document.getElementById("goals").textContent = `${r.goals_done}/${r.goals_total}`;
+    document.getElementById("dur").textContent = Math.round(r.duration_s) + "s" + (r.ended_early ? " (early)" : "");
+    document.getElementById("thoughts").innerHTML = r.thoughts.length ? r.thoughts.map((t) => `<li>${t.text}</li>`).join("") : '<li class="empty">none</li>';
+    document.getElementById("events").innerHTML = r.events.map((e) => `<li><span class="t">${Math.round(e.t)}s</span>${e.text}</li>`).join("");
+    const c = document.getElementById("big"); c.width = c.clientWidth; c.height = 90;
+    const ctx = c.getContext("2d");
+    const rows = r.timeline;
+    if (rows.length) {
+      const bw = c.width / rows.length;
+      rows.forEach((row, i) => { ctx.fillStyle = colors[row.state] || "#333"; ctx.fillRect(i * bw, 20, Math.max(1, bw + 0.5), 50); });
+    }
+  });
+</script>
+</body>
+</html>

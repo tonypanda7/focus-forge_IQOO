@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>FocusProof · phone</title>
+<link rel="stylesheet" href="/static/style.css" />
+<link rel="stylesheet" href="/static/phone.css" />
+</head>
+<body class="phone-body">
+<div class="phone">
+  <div class="statusbar"><span>FocusProof</span><span id="clock">--:--</span></div>
+
+  <section class="screen active" id="scr-setup">
+    <h1>Connect</h1>
+    <p class="muted">Point the laptop dashboard QR at the camera, or paste the WebSocket URL.</p>
+    <input id="wsurl" placeholder="ws://192.168.x.x:8000/ws" />
+    <button class="primary" id="connect">Connect</button>
+    <p class="status" id="conn-status">not connected</p>
+    <h2>Session</h2>
+    <label>Timer</label>
+    <select id="timer">
+      <option value="90">1.5 hours (demo)</option>
+      <option value="5">5 minutes (short demo)</option>
+      <option value="1">1 minute (instant)</option>
+    </select>
+    <label>Work mode</label>
+    <select id="mode">
+      <option value="screen">Screen</option>
+      <option value="book">Book</option>
+      <option value="writing">Writing</option>
+    </select>
+    <label>Goals</label>
+    <input id="goal1" value="Read chapter 4" />
+    <input id="goal2" value="Draft outline" />
+    <button class="primary" id="to-calibrate" disabled>Continue to calibration</button>
+  </section>
+
+  <section class="screen" id="scr-calibrate">
+    <h1>Calibrate</h1>
+    <p class="muted">Look at your work for 30 seconds.</p>
+    <div class="orb-wrap"><div class="orb focused" style="width:120px;height:120px"></div><div class="count" id="cal-count">30</div></div>
+    <button class="primary" id="cal-start">Start calibration</button>
+    <button class="ghost" id="cal-skip">Skip (use defaults)</button>
+  </section>
+
+  <section class="screen" id="scr-session">
+    <div class="timer" id="p-timer">01:30:00</div>
+    <div class="orb-wrap">
+      <div class="orb focused" id="orb"></div>
+      <video id="cam" autoplay playsinline muted class="selfview hidden"></video>
+      <div class="selfview-border" id="self-border"></div>
+    </div>
+    <div class="reason" id="p-reason">&nbsp;</div>
+    <ul class="goals" id="p-goals"></ul>
+    <div class="actions">
+      <button class="pill" id="btn-park">Park thought</button>
+      <button class="pill" id="btn-selfview">Show self-view</button>
+      <button class="pill" id="btn-break">Break</button>
+      <button class="pill" id="btn-cancel">Cancel (hold)</button>
+    </div>
+    <div class="music hidden" id="music">
+      <p>Repeated distraction. Play calming music?</p>
+      <button class="primary" id="music-yes">Yes</button>
+      <button class="ghost" id="music-no">Not now</button>
+    </div>
+    <button class="ghost hidden" id="to-report">End session & show report</button>
+  </section>
+
+  <section class="screen" id="scr-report">
+    <h1>Report</h1>
+    <div class="big" id="r-focus">0%</div>
+    <p class="muted" id="r-summary"></p>
+    <canvas id="r-timeline" height="48"></canvas>
+    <h2>Thoughts</h2>
+    <ul id="r-thoughts" class="thoughts"></ul>
+    <h2>Events</h2>
+    <ul id="r-events" class="log"></ul>
+    <a class="primary" href="/report">Full report on laptop</a>
+  </section>
+</div>
+<p class="sim-note">Browser simulator for the phone. The Android app implements the same screens.</p>
+<script src="/static/phone.js"></script>
+</body>
+</html>
