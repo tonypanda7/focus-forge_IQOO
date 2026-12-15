@@ -110,6 +110,9 @@ class Observation:
     hand_near_work: bool = False  # hand over the page/desk: engaged
     hand_extended: bool = False  # hand out to the side: possibly gesturing to someone
     hand_movement: float = 0.0  # 0..1 palm movement since last sample
+    # Body/head motion (dancing, shaking, nodding, swaying). 0..1.
+    head_motion: float = 0.0
+    head_bbox: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)  # x0,y0,x1,y1
 
 
 @dataclass

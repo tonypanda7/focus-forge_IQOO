@@ -83,6 +83,7 @@ class FaceAnalyzer:
         self._mp = mp
         self.calib_eye: tuple[float, float] | None = None
         self.calib_eye_width = 0.1
+        self._last_face_c: tuple[float, float] | None = None
 
         # Hands are ~2-3x costlier than the face model; run every other frame.
         self._hand_lm = None
@@ -139,6 +140,19 @@ class FaceAnalyzer:
             face=True, yaw=yaw, pitch=pitch, roll=roll, ear=ear,
             eye_offset=float(offset_norm), faces=num_faces, mouth_open=mouth_open,
         )
+        # Head/body motion: how far the face moved between frames. This is what
+        # catches dancing, swaying, nodding hard and shaking the head, which
+        # otherwise look "calm" to a face-only model.
+        fx = [p[0] for p in lms]
+        fy = [p[1] for p in lms]
+        bbox = (min(fx), min(fy), max(fx), max(fy))
+        cx, cy = (bbox[0] + bbox[2]) / 2, (bbox[1] + bbox[3]) / 2
+        if self._last_face_c is not None:
+            dx = cx - self._last_face_c[0]
+            dy = cy - self._last_face_c[1]
+            obs.head_motion = float(min(1.0, np.hypot(dx, dy) * 12))
+        self._last_face_c = (cx, cy)
+        obs.head_bbox = bbox
         # Hand/gesture signals (every other frame, to keep the frame loop fast).
         hand = self._analyze_hands(image, w, h, lms)
         obs.hand_near_face = hand.near_face

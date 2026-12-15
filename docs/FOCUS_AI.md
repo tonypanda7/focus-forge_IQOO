@@ -41,8 +41,8 @@ FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
 | Env var | Default | Meaning |
 | --- | --- | --- |
 | `FOCUSPROOF_LLM` | `1` | `0` disables the LLM |
-| `FOCUSPROOF_LLM_MODEL` | `llama3.2:3b` | any Ollama model |
-| `FOCUSPROOF_LLM_INTERVAL` | `10` | seconds between judgements |
+| `FOCUSPROOF_LLM_MODEL` | `qwen2.5:7b-instruct-q4_K_M` | any Ollama model |
+| `FOCUSPROOF_LLM_INTERVAL` | `15` | seconds between judgements |
 
 ## What counts as what
 
@@ -59,6 +59,7 @@ FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
 | Eyes closed a long time | distracted | distracted | 🔴 red + gentle beep |
 | Staring blankly, eyes off work ≥ 12 s | distracted | distracted | 🔴 red + gentle beep |
 | Phone picked up | distracted | distracted | 🔴 red |
+| Dancing, swaying, shaking, singing with movement | distracted | distracted | 🔴 red |
 
 ## Self-talk vs talking to someone
 
@@ -108,9 +109,12 @@ calm verdicts. `studying` and `thinking` both keep the orb blue.
 - The LLM sees **numeric signals**, not pixels. That is fast and private, but it
   can't tell "someone walked past" from "someone is talking to you" beyond the
   face count and jaw movement.
-- A 2–3B model on a laptop CPU takes ~2–3 s per judgement; the 10 s cadence
-  leaves headroom. Frames keep flowing at 5 fps during inference because the
+- The default is **qwen2.5 7B** (~11 s per judgement on CPU), so the cadence is
+  **15 s** and the timeout is 45 s. Frames keep flowing at 5 fps because the
   judge runs on a worker thread.
+- If the model times out or returns garbled text, the system **never turns red
+  or beeps** on the rules alone — it holds the last calm state until the judge
+  speaks again.
 - If Ollama is down or returns prose instead of JSON, the system **falls back to
   the rule hint and never blocks**.
 - This is a prototype aid, not a medical or productivity diagnosis.

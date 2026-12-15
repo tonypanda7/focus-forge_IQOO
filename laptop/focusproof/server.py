@@ -46,7 +46,7 @@ _state = {"session": start_session(), "analyzer": None, "loop": None}
 # original threshold rules (useful if the model is slow on demo day).
 LLM_ENABLED = os.environ.get("FOCUSPROOF_LLM", "1") != "0"
 LLM_MODEL = os.environ.get("FOCUSPROOF_LLM_MODEL", DEFAULT_MODEL)
-LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "10"))
+LLM_INTERVAL_S = float(os.environ.get("FOCUSPROOF_LLM_INTERVAL", "15"))
 
 
 def _attach_judge(session) -> None:
@@ -127,6 +127,35 @@ async def meta() -> dict:
     }
 
 
+def _decide_state(s, snap=None) -> tuple[str, str, str]:
+    """Single source of truth for (state, reason, label).
+
+    The LLM judge owns the orb once it has a good verdict. If the judge is
+    enabled but its last call failed (slow model, garbled reply), we stay
+    conservative: never turn red on the old rules alone, because that is what
+    made a timeout look like distraction.
+    """
+    judge_ok = bool(s.intent is not None and s.last_verdict.get("ok"))
+    judge_failed = bool(s.intent is not None and s.last_verdict and not s.last_verdict.get("ok"))
+
+    if judge_ok:
+        state_value = s.intent.state.value
+        reason = s.intent.reason or s.intent.why
+    else:
+        state_value = (snap.state.value if snap else s.engine.state.value)
+        reason = (snap.reason if snap else s.engine.reason)
+        if judge_failed and state_value == "distracted":
+            state_value = "focused"
+
+    if snap is None:
+        label = "focused"
+    elif judge_ok:
+        label = "focused" if state_value == "focused" else ("drifting" if state_value == "drifting" else snap.label.value)
+    else:
+        label = snap.label.value
+    return state_value, reason, label
+
+
 @app.get("/api/state")
 async def api_state() -> dict:
     s = _state["session"]
@@ -136,15 +165,7 @@ async def api_state() -> dict:
     if reconnecting and s.connected:
         # PRD: "If the link drops, show Reconnecting and do not count that time."
         s.engine.mark_link_down(s.elapsed(now))
-    # Same decision logic as the WebSocket state payload: the LLM judge owns the
-    # orb state once it has a verdict, otherwise the rules do. This keeps the
-    # dashboard, the phone orb and every consumer consistent.
-    if s.intent is not None and s.last_verdict.get("ok"):
-        state_value = s.intent.state.value
-        reason = s.intent.reason or s.intent.why
-    else:
-        state_value = s.engine.state.value
-        reason = s.engine.reason
+    state_value, reason, _label = _decide_state(s)
     return {
         "connected": s.connected,
         "reconnecting": reconnecting,
@@ -353,24 +374,22 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
         if s.judge.due() and not s.judge_busy and not s.engine.paused:
             _kick_judge(s, t, res)
 
-    # Rules still drive the *label* (gaze/pose) for the dashboard; the orb
-    # state comes from the judge once it has spoken, else from the rules.
-    if s.intent is not None and s.last_verdict.get("ok"):
-        state_value = s.intent.state.value
-        reason = s.intent.reason or s.intent.why
-        label = "focused" if state_value in ("focused",) else ("drifting" if state_value == "drifting" else snap.label.value)
-    else:
-        state_value = snap.state.value
-        reason = snap.reason
-        label = snap.label.value
+    # One shared decision function keeps the orb identical for the phone,
+    # the dashboard and the timeline.
+    state_value, reason, label = _decide_state(s, snap)
 
     # Gentle beep nudge: only once genuinely off-task, never for thinking.
     # The judge's verdict wins: no beep while it says studying/thinking, since
     # briefly leaving the desk or pausing to think is normal focus behaviour.
     old_nudge = s.nudge
     judge_ok = bool(s.last_verdict.get("ok"))
+    judge_failed = bool(s.last_verdict) and not judge_ok
     judge_verdict = s.last_verdict.get("verdict", "")
-    if judge_ok and judge_verdict in ("studying", "thinking") and state_value != "distracted":
+    if judge_failed:
+        # A model error is not evidence of distraction: stay quiet and let the
+        # next judgement decide, rather than beeping on the rules fallback.
+        nudge_kind = None
+    elif judge_ok and judge_verdict in ("studying", "thinking") and state_value != "distracted":
         nudge_kind = None
     else:
         nudge_kind = s.judge.window().nudge() if s.judge is not None else None
@@ -453,12 +472,7 @@ def logger_print(msg: str) -> None:
 
 
 def _state_payload(s, snap=None) -> dict:
-    if s.intent is not None and s.last_verdict.get("ok"):
-        state_value = s.intent.state.value
-        reason = s.intent.reason or s.intent.why
-    else:
-        state_value = (snap.state if snap else s.engine.state).value
-        reason = snap.reason if snap else s.engine.reason
+    state_value, reason, _label = _decide_state(s, snap)
     return {
         "type": "state",
         "state": state_value,

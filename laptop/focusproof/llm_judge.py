@@ -26,7 +26,7 @@ OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 # Benchmarked against gemma2:2b on a laptop CPU: llama3.2:3b got 7/7 on the
 # studying/thinking/distracted cases (gemma misread a brief face-absence as
 # distraction). ~4 s per call leaves headroom under the 10 s cadence.
-DEFAULT_MODEL = "llama3.2:3b"
+DEFAULT_MODEL = "qwen2.5:7b-instruct-q4_K_M"
 ALLOWED_VERDICTS = {"studying", "thinking", "distracted"}
 
 # What a window of observations looks like to the judge.
@@ -43,9 +43,18 @@ KEY RULES:
 - Eyes closed briefly, looking away, or a hand on the chin = THINKING.
 - Eyes closed for a long time, or staring blankly with eyes off work for a long
   time = DISTRACTED (drowsy or checked out).
+- Lots of head/body movement (dancing, swaying, singing with movement, shaking,
+  nodding hard, fidgeting a lot) = DISTRACTED. Studying is mostly still.
 
-Confirm or correct the suggestion. Reply with ONLY JSON:
-{"verdict":"studying|thinking|distracted","confidence":0.0-1.0,"why":"<=6 words"}"""
+Confirm or correct the suggestion.
+
+Reply with a JSON object that has exactly three keys:
+- "verdict": ONE word, either studying or thinking or distracted
+- "confidence": a number from 0 to 1
+- "why": at most 6 words
+
+Pick ONE word for verdict. Do not write the options list into the answer.
+You MUST reply in English."""
 
 
 @dataclass
@@ -71,6 +80,9 @@ class Window:
     # Speech pattern:
     mouth_active_pct: float = 0.0  # % of frames with the jaw open
     longest_eyes_closed_s: float = 0.0
+    head_motion_avg: float = 0.0  # 0..1, face movement per frame
+    head_motion_high_pct: float = 0.0  # % of frames with strong motion
+    largest_face_move: float = 0.0  # biggest single-frame jump, 0..1
 
     def as_prompt(self) -> str:
         return (
@@ -83,7 +95,9 @@ class Window:
             f"hand_near_face={self.hand_near_face_pct:.0f}%; "
             f"hand_on_work={self.hand_near_work_pct:.0f}%; "
             f"hand_extended={self.hand_extended_pct:.0f}%; hand_motion={self.hand_movement_avg:.2f}; "
-            f"longest_away={self.longest_away_s:.0f}s; phone_picked_up={self.picked_up}"
+            f"longest_away={self.longest_away_s:.0f}s; phone_picked_up={self.picked_up}; "
+            f"head_motion={self.head_motion_avg:.2f} (high_motion={self.head_motion_high_pct:.0f}% "
+            f"of frames, biggest_jump={self.largest_face_move:.2f})"
         )
 
     def hint(self) -> str:
@@ -95,6 +109,12 @@ class Window:
         # Another person, or talking while gesturing out to the side.
         if self.max_faces >= 2:
             return "distracted (another person is in view)"
+        # Dancing, swaying, singing with movement, shaking or nodding hard:
+        # lots of sustained face movement is not studying.
+        if self.head_motion_avg >= 0.35 and self.gaze_on_work_pct < 60:
+            return "distracted (moving around a lot; dancing/moving)"
+        if self.head_motion_high_pct >= 55:
+            return "distracted (constant movement; not sitting to work)"
         talking = self.mouth_changes >= 6 or self.mouth_active_pct >= 40
         if talking and self.hand_extended_pct >= 25:
             return "distracted (talking and gesturing toward someone)"
@@ -162,7 +182,7 @@ class LlmJudge:
         model: str = DEFAULT_MODEL,
         url: str = OLLAMA_URL,
         interval_s: float = 10.0,
-        timeout_s: float = 15.0,
+        timeout_s: float = 45.0,
     ) -> None:
         self.model = model
         self.url = url
@@ -189,6 +209,9 @@ class LlmJudge:
         self._hand_work = 0
         self._hand_ext = 0
         self._hand_motion_sum = 0.0
+        self._head_motion_sum = 0.0
+        self._head_motion_high = 0
+        self._head_motion_max = 0.0
         self.last: Verdict = Verdict()
         self.available = self._probe()
 
@@ -229,6 +252,11 @@ class LlmJudge:
         if getattr(obs, "hand_extended", False):
             self._hand_ext += 1
         self._hand_motion_sum += float(getattr(obs, "hand_movement", 0.0) or 0.0)
+        motion = float(getattr(obs, "head_motion", 0.0) or 0.0)
+        self._head_motion_sum += motion
+        self._head_motion_max = max(self._head_motion_max, motion)
+        if motion >= 0.5:
+            self._head_motion_high += 1
         if getattr(obs, "picked_up", False):
             self._picked_up = True
 
@@ -257,6 +285,9 @@ class LlmJudge:
             hand_movement_avg=self._hand_motion_sum / n,
             mouth_active_pct=100.0 * self._mouth_open_frames / n,
             longest_eyes_closed_s=self._longest_closed,
+            head_motion_avg=self._head_motion_sum / n,
+            head_motion_high_pct=100.0 * self._head_motion_high / n,
+            largest_face_move=self._head_motion_max,
         )
 
     def due(self) -> bool:
@@ -332,6 +363,9 @@ class LlmJudge:
         self._hand_work = 0
         self._hand_ext = 0
         self._hand_motion_sum = 0.0
+        self._head_motion_sum = 0.0
+        self._head_motion_high = 0
+        self._head_motion_max = 0.0
         self._window_start = time.monotonic()
 
     def _probe(self) -> bool:
