@@ -48,13 +48,43 @@ FOCUSPROOF_LLM=0 ./scripts/start.sh    # rules-only fallback (no LLM)
 
 | Behaviour | Rule hint | Verdict | Orb |
 | --- | --- | --- | --- |
+| TALKING TO MYSELF while solving | thinking | thinking | 🔵 blue |
+| Talking WITH someone (second face) | distracted | distracted | 🔴 red |
+| Gesturing out toward a person | distracted | distracted | 🔴 red |
+| Hand to chin, eyes up | thinking | thinking | 🔵 blue |
 | Reading a book / screen, looking down | studying | studying | 🔵 blue |
 | Glancing around while studying | studying | studying | 🔵 blue |
 | Looking away to think | thinking | thinking | 🔵 blue |
-| Talking with someone (2 faces / mouth moving) | distracted | distracted | 🔴 red |
+| Eyes closed briefly | thinking | thinking | 🔵 blue |
+| Eyes closed a long time | distracted | distracted | 🔴 red + gentle beep |
+| Staring blankly, eyes off work ≥ 12 s | distracted | distracted | 🔴 red + gentle beep |
 | Phone picked up | distracted | distracted | 🔴 red |
-| Staring blankly, eyes off work ≥ 12 s | distracted | distracted | 🔴 red |
-| Face briefly out of frame | thinking | thinking | 🔵 blue |
+
+## Self-talk vs talking to someone
+
+Distinguishing them needs more than mouth movement, so the laptop also runs
+**MediaPipe Hands** every other frame and measures:
+
+- hand near the chin/cheek (thinking)
+- hand on the page/desk (engaged)
+- hand extended out to the side (possibly gesturing to someone)
+- palm movement
+
+A second face, or talking while gesturing outward, means distraction. Talking
+while looking at your work, with your hand on the page or chin, is self-talk and
+stays **blue**.
+
+## Gentle sound nudge
+
+When you are genuinely off-task — long eyes-closed (drowsy) or long blank
+staring — the **phone** plays a soft three-note beep. It never fires while the
+judge says studying/thinking, so thinking and looking away are quiet. The beep
+can be turned off in the app (`Sound nudge`).
+
+## Calming music
+
+A **Calming music** button on the phone starts a quiet ambient loop whenever you
+want. The automatic prompt (after repeated distraction) starts the same player.
 
 ## Two layers of safety
 

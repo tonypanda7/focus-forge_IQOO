@@ -105,6 +105,11 @@ class Observation:
     # Extra cues used by the LLM judge (not by the legacy thresholds):
     faces: int = 1  # number of faces in frame (2+ suggests another person)
     mouth_open: float = 0.0  # 0..1, open jaw; varies while speaking
+    # Hand/gesture cues, set by the vision layer:
+    hand_near_face: bool = False  # hand by the chin/cheek: thinking
+    hand_near_work: bool = False  # hand over the page/desk: engaged
+    hand_extended: bool = False  # hand out to the side: possibly gesturing to someone
+    hand_movement: float = 0.0  # 0..1 palm movement since last sample
 
 
 @dataclass

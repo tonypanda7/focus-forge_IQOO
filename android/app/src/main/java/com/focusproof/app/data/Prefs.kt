@@ -41,6 +41,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean(KEY_CALL_DETECT, false)
         set(value) = sp.edit { putBoolean(KEY_CALL_DETECT, value) }
 
+    /** "Sound nudge" toggle (default on), persisted for next sessions. */
+    var nudgeEnabled: Boolean
+        get() = sp.getBoolean(KEY_NUDGE, true)
+        set(value) = sp.edit { putBoolean(KEY_NUDGE, value) }
+
     companion object {
         const val DEFAULT_WS_URL = "ws://192.168.1.2:8000/ws"
         private const val KEY_WS_URL = "ws_url"
@@ -48,6 +53,7 @@ class Prefs(context: Context) {
         private const val KEY_BLOCKED_APPS = "blocked_apps"
         private const val KEY_STARRED = "starred_contacts"
         private const val KEY_CALL_DETECT = "call_detect"
+        private const val KEY_NUDGE = "sound_nudge"
     }
 }
 

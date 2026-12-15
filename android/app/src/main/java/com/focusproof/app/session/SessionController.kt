@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.focusproof.app.audio.CalmTonePlayer
+import com.focusproof.app.audio.NudgePlayer
 import com.focusproof.app.call.StarredCallListener
 import com.focusproof.app.data.Defaults
 import com.focusproof.app.data.Prefs
@@ -53,6 +54,7 @@ data class UiState(
     val mode: WorkMode = WorkMode.SCREEN,
     val durationSeconds: Int = 90 * 60,
     val goalInputs: List<String> = listOf("", ""),
+    val nudgeEnabled: Boolean = true,
 
     // setup toggles
     val blockedApps: Set<String> = Defaults.blockedApps,
@@ -88,6 +90,19 @@ data class UiState(
 
     val elapsedTotalSeconds: Int
         get() = if (serverState.elapsed > 0) serverState.elapsed.toInt() else localElapsed
+
+    /** One-line "why" for the Session screen: judge verdict + the judge's text. */
+    val judgeLine: String
+        get() {
+            val j = serverState.judge ?: return ""
+            val why = j.why.trim()
+            val verdict = j.verdict.trim()
+            return when {
+                verdict.isNotEmpty() && why.isNotEmpty() -> "$verdict · $why"
+                verdict.isNotEmpty() -> verdict
+                else -> why
+            }
+        }
 }
 
 /**
@@ -103,6 +118,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private val prefs = Prefs(app)
     private val dnd = DndController(app)
     private val tone = CalmTonePlayer(app)
+    private val nudgePlayer = NudgePlayer(app)
 
     private val _state = MutableStateFlow(UiState(wsUrl = prefs.wsUrl))
     val state: StateFlow<UiState> = _state.asStateFlow()
@@ -122,6 +138,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private var musicRequestedAt = 0L
     private var lastClockUpdate = 0L
     private var musicPromptOpen = false
+    /** True while the laptop's `nudge` flag holds, reset when it drops/focus returns. */
+    private var nudgeActive = false
+    private var lastNudgeAt = 0L
     private var sessionStartElapsedMs = 0L
     private var sessionDurationS = 90 * 60
 
@@ -131,6 +150,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 starredContacts = prefs.starredContacts().toList(),
                 blockedApps = prefs.blockedApps(),
                 callDetectionEnabled = prefs.callDetectionEnabled,
+                nudgeEnabled = prefs.nudgeEnabled,
                 dndGranted = dnd.isEnabled(),
                 accessibilityEnabled = false,
             )
@@ -382,6 +402,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         pickup.armed = true
         musicRequestedAt = 0L
         musicPromptOpen = false
+        nudgeActive = false
+        lastNudgeAt = 0L
         lastClockUpdate = System.currentTimeMillis()
 
         _state.update {
@@ -390,6 +412,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 sessionStarted = true,
                 paused = null,
                 musicPromptVisible = false,
+                musicPlaying = false,
                 endedCancelled = false,
                 serverReport = null,
                 localElapsed = 0,
@@ -460,6 +483,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     private fun finishSession(cancelled: Boolean) {
         clockJob?.cancel()
         tone.stop()
+        nudgeActive = false
         dnd.restore()
         prefs.blockingSessionActive = false
         SessionService.stop(getApplication())
@@ -501,6 +525,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun onServerState(next: ServerState) {
         val musicAccepted = _state.value.musicPlaying
+        maybeNudge(next)
         if (next.musicPrompt && !musicPromptOpen && !musicAccepted &&
             System.currentTimeMillis() - musicRequestedAt > MUSIC_COOLDOWN_MS
         ) {
@@ -524,6 +549,33 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun toggleSelfView() = _state.update { it.copy(showSelfView = !it.showSelfView) }
+
+    /**
+     * Sound nudge (0.2): beep on the false→true edge of `nudge` and at most
+     * once per [NUDGE_DEBOUNCE_MS] while it stays true (the laptop repeats the
+     * flag ~4×/s, so edge detection alone is enough to avoid chasing).
+     * Silent when the toggle is off, when paused (break/call) or off-session.
+     */
+    private fun maybeNudge(next: ServerState) {
+        if (!next.nudge) {
+            nudgeActive = false
+            return
+        }
+        val s = _state.value
+        if (!s.nudgeEnabled || s.paused != null || s.screen != Screen.SESSION) return
+        val now = SystemClock.elapsedRealtime()
+        if (nudgeActive && now - lastNudgeAt < NUDGE_DEBOUNCE_MS) return
+        nudgeActive = true
+        lastNudgeAt = now
+        nudgePlayer.play()
+    }
+
+    /** "Sound nudge" toggle on the Session screen (persisted). */
+    fun setNudgeEnabled(enabled: Boolean) {
+        prefs.nudgeEnabled = enabled
+        _state.update { it.copy(nudgeEnabled = enabled) }
+        if (!enabled) nudgeActive = false
+    }
 
     fun markGoal(index: Int) {
         val s = _state.value
@@ -555,6 +607,8 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 socket.sendEvent(FocusEvent(FocusEvent.BREAK_END))
                 _state.update { it.copy(paused = null) }
                 setPickupArmed(true)
+                // Sound nudge is muted while paused; a fresh edge may fire now.
+                nudgeActive = false
             }
 
             paused != null -> showToast("Finish the ${paused.kind} first")
@@ -563,6 +617,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
                 socket.sendEvent(FocusEvent(FocusEvent.BREAK))
                 _state.update { it.copy(paused = PausedReason("break", "On a break")) }
                 setPickupArmed(false)
+                nudgeActive = false
             }
         }
     }
@@ -590,6 +645,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
             socket.sendEvent(FocusEvent(FocusEvent.CALL))
             _state.update { it.copy(paused = PausedReason("call", "On a call with $who"), callActive = true) }
             setPickupArmed(false)
+            nudgeActive = false
         }
     }
 
@@ -611,23 +667,31 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ music
 
+    /**
+     * Answer to the automatic prompt: "Yes" starts the SAME player as the
+     * manual button, so the two can never fight over audio.
+     */
     fun answerMusic(accept: Boolean) {
         musicPromptOpen = false
-        if (accept) {
-            // The laptop uses music_prompt as a one-shot offer; only the phone
-            // needs to track whether audio is actually playing.
-            _state.update { it.copy(musicPlaying = true) }
-        }
         musicRequestedAt = System.currentTimeMillis()
         _state.update { it.copy(musicPromptVisible = false) }
         socket.sendEvent(FocusEvent(FocusEvent.MUSIC_ANSWER, JSONObject().put("accept", accept)))
-        if (accept) {
-            try {
-                tone.start()
-            } catch (e: Exception) {
-                stopMusic()
-                showToast("Could not play audio: ${e.message}")
-            }
+        if (accept) startMusic()
+    }
+
+    /** The always-available "Calming music" button on the Session screen. */
+    fun toggleCalmingMusic() {
+        if (_state.value.musicPlaying) stopMusic() else startMusic()
+    }
+
+    private fun startMusic() {
+        if (_state.value.screen != Screen.SESSION) return
+        try {
+            tone.start()
+            _state.update { it.copy(musicPlaying = true) }
+        } catch (e: Exception) {
+            stopMusic()
+            showToast("Could not play audio: ${e.message}")
         }
     }
 
@@ -678,6 +742,7 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         pickup.stop()
         callListener.stop()
         tone.stop()
+        nudgePlayer.release()
         socket.disconnect()
         dnd.restore()
         prefs.blockingSessionActive = false
@@ -692,6 +757,9 @@ class SessionViewModel(app: Application) : AndroidViewModel(app) {
         private const val SIMULATED_CALL_MS = 10_000L
         private const val FINAL_REPORT_GRACE_MS = 800L
         private const val MUSIC_COOLDOWN_MS = 20_000L
+
+        /** Minimum gap between two beeps while the laptop keeps asking for one. */
+        private const val NUDGE_DEBOUNCE_MS = 20_000L
 
         /** Accepts "192.168.1.2:8000", "http://...", full ws URLs; returns a ws:// URL. */
         fun normaliseUrl(raw: String): String {

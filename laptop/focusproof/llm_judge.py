@@ -33,9 +33,16 @@ ALLOWED_VERDICTS = {"studying", "thinking", "distracted"}
 SYSTEM_PROMPT = """A student's focus monitor computed these measurements:
 {signals}
 A quick rule check suggests: {hint}
-Rules: looking away, looking down, or glancing = normal studying. Talking or
-having another person present = distracted. Staring with eyes off work for a
-long time = distracted. Thinking (looking away but not blank) = thinking.
+
+KEY RULES:
+- Reading a book/screen, looking down, or glancing around = normal studying.
+- Talking to yourself while solving (mouth moving, hand to chin, eyes on work,
+  gesturing at your own page) = THINKING, not distraction.
+- Talking WITH someone (a second face, or gesturing out toward a person) =
+  DISTRACTED.
+- Eyes closed briefly, looking away, or a hand on the chin = THINKING.
+- Eyes closed for a long time, or staring blankly with eyes off work for a long
+  time = DISTRACTED (drowsy or checked out).
 
 Confirm or correct the suggestion. Reply with ONLY JSON:
 {"verdict":"studying|thinking|distracted","confidence":0.0-1.0,"why":"<=6 words"}"""
@@ -56,33 +63,68 @@ class Window:
     longest_away_s: float = 0.0
     picked_up: bool = False
     mode: str = "screen"
+    # Hand / gesture cues:
+    hand_near_face_pct: float = 0.0  # chin/cheek resting: thinking
+    hand_near_work_pct: float = 0.0  # hand on the page/desk: engaged
+    hand_extended_pct: float = 0.0  # hand out to the side: maybe gesturing
+    hand_movement_avg: float = 0.0  # 0..1
+    # Speech pattern:
+    mouth_active_pct: float = 0.0  # % of frames with the jaw open
+    longest_eyes_closed_s: float = 0.0
 
     def as_prompt(self) -> str:
         return (
             f"mode={self.mode}; seconds={self.seconds:.0f}; frames={self.frames}; "
             f"face_present={self.face_pct:.0f}%; eyes_on_work={self.gaze_on_work_pct:.0f}%; "
-            f"head_turned={self.head_turned_pct:.0f}%; eyes_closed={self.eyes_closed_pct:.0f}%; "
+            f"head_turned={self.head_turned_pct:.0f}%; eyes_closed={self.eyes_closed_pct:.0f}% "
+            f"(longest_closed={self.longest_eyes_closed_s:.0f}s); "
             f"max_faces={self.max_faces}; mouth_movement={self.mouth_changes}; "
+            f"mouth_open={self.mouth_active_pct:.0f}%; "
+            f"hand_near_face={self.hand_near_face_pct:.0f}%; "
+            f"hand_on_work={self.hand_near_work_pct:.0f}%; "
+            f"hand_extended={self.hand_extended_pct:.0f}%; hand_motion={self.hand_movement_avg:.2f}; "
             f"longest_away={self.longest_away_s:.0f}s; phone_picked_up={self.picked_up}"
         )
 
     def hint(self) -> str:
         """Deterministic first-pass verdict, so a weak model only has to agree.
 
-        This encodes the product rules in code; the LLM's job is to catch
-        ambiguity (e.g. "looking away" that is clearly thinking, not blank).
+        Encodes the product rules in code; the LLM's job is to catch ambiguity
+        (self-talk vs conversation, thinking vs blank staring).
         """
-        if self.max_faces >= 2 or self.mouth_changes >= 6:
-            return "distracted (another person or talking detected)"
+        # Another person, or talking while gesturing out to the side.
+        if self.max_faces >= 2:
+            return "distracted (another person is in view)"
+        talking = self.mouth_changes >= 6 or self.mouth_active_pct >= 40
+        if talking and self.hand_extended_pct >= 25:
+            return "distracted (talking and gesturing toward someone)"
+        # Eyes closed for a long time is drowsy/checked out, not thinking.
+        if self.longest_eyes_closed_s >= 8:
+            return "distracted (eyes closed too long; drowsy)"
         if self.picked_up:
             return "distracted (phone picked up)"
         if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
             return "distracted (blank staring for a long time)"
+        # Self-talk while solving: mouth moving but eyes/face engage the work.
+        if talking:
+            if self.gaze_on_work_pct >= 15 or self.hand_near_face_pct >= 10 or self.hand_near_work_pct >= 10:
+                return "thinking (talking to self while working it out)"
+            return "thinking (talking quietly; likely self-talk)"
         if self.face_pct < 30:
             return "thinking (face not visible; briefly left desk)"
+        if self.hand_near_face_pct >= 20:
+            return "thinking (hand to chin; pondering)"
         if self.gaze_on_work_pct >= 25:
             return "studying (eyes mostly on the work area)"
         return "thinking (looking away but attentive; likely pondering)"
+
+    def nudge(self) -> str | None:
+        """Which gentle beep nudge (if any) this window calls for."""
+        if self.longest_eyes_closed_s >= 8:
+            return "drowsy"
+        if self.longest_away_s >= 12 and self.gaze_on_work_pct < 20:
+            return "blank"
+        return None
 
 
 @dataclass
@@ -135,11 +177,18 @@ class LlmJudge:
         self._max_faces = 1
         self._mouth_prev = 0.0
         self._mouth_changes = 0
+        self._mouth_open_frames = 0
         self._window_start = time.monotonic()
         self._last_face_at: float | None = None
         self._longest_away = 0.0
         self._picked_up = False
         self._mode = "screen"
+        self._closed_started: float | None = None
+        self._longest_closed = 0.0
+        self._hand_face = 0
+        self._hand_work = 0
+        self._hand_ext = 0
+        self._hand_motion_sum = 0.0
         self.last: Verdict = Verdict()
         self.available = self._probe()
 
@@ -159,12 +208,27 @@ class LlmJudge:
             self._turned += 1
         if obs.face and obs.ear < 0.19:
             self._closed += 1
+            if self._closed_started is None:
+                self._closed_started = t
+            self._longest_closed = max(self._longest_closed, t - self._closed_started)
+        else:
+            self._closed_started = None
         self._max_faces = max(self._max_faces, getattr(obs, "faces", 1))
-        # Count jaw open<->close transitions as a crude speaking cue.
+        # Jaw open<->close transitions and total open time are the speaking cue.
         mouth = getattr(obs, "mouth_open", 0.0)
+        if mouth > 0.08:
+            self._mouth_open_frames += 1
         if (mouth > 0.08) != (self._mouth_prev > 0.08):
             self._mouth_changes += 1
         self._mouth_prev = mouth
+        # Hand / gesture cues.
+        if getattr(obs, "hand_near_face", False):
+            self._hand_face += 1
+        if getattr(obs, "hand_near_work", False):
+            self._hand_work += 1
+        if getattr(obs, "hand_extended", False):
+            self._hand_ext += 1
+        self._hand_motion_sum += float(getattr(obs, "hand_movement", 0.0) or 0.0)
         if getattr(obs, "picked_up", False):
             self._picked_up = True
 
@@ -187,6 +251,12 @@ class LlmJudge:
             longest_away_s=self._longest_away,
             picked_up=self._picked_up,
             mode=self._mode,
+            hand_near_face_pct=100.0 * self._hand_face / n,
+            hand_near_work_pct=100.0 * self._hand_work / n,
+            hand_extended_pct=100.0 * self._hand_ext / n,
+            hand_movement_avg=self._hand_motion_sum / n,
+            mouth_active_pct=100.0 * self._mouth_open_frames / n,
+            longest_eyes_closed_s=self._longest_closed,
         )
 
     def due(self) -> bool:
@@ -253,8 +323,15 @@ class LlmJudge:
         self._closed = 0
         self._max_faces = 1
         self._mouth_changes = 0
+        self._mouth_open_frames = 0
         self._longest_away = 0.0
         self._picked_up = False
+        self._closed_started = None
+        self._longest_closed = 0.0
+        self._hand_face = 0
+        self._hand_work = 0
+        self._hand_ext = 0
+        self._hand_motion_sum = 0.0
         self._window_start = time.monotonic()
 
     def _probe(self) -> bool:

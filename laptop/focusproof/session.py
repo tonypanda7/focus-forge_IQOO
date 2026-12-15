@@ -67,6 +67,9 @@ class Session:
     intent: object | None = None
     judge_busy: bool = False
     last_verdict: dict = field(default_factory=dict)
+    nudge: bool = False
+    nudge_kind: str = ""
+    nudge_at: float = 0.0
 
     def elapsed(self, now: float | None = None) -> float:
         if self.started_at is None:

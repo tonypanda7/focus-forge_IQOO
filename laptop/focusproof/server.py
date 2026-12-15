@@ -168,6 +168,8 @@ async def api_state() -> dict:
         "thoughts": [{"t": th.t, "text": th.text} for th in s.thoughts],
         "mode": s.cfg.mode.key,
         "music_prompt": s.music_offered,
+        "nudge": s.nudge,
+        "nudge_kind": s.nudge_kind,
         "model_ready": _state["analyzer"] is not None or (HERE.parent / "models" / "face_landmarker.task").exists(),
         "judge": s.last_verdict,
         "llm_model": LLM_MODEL if s.judge is not None else None,
@@ -362,6 +364,27 @@ async def _handle_frame(s, analyzer, jpeg: bytes, calib_samples: list) -> None:
         reason = snap.reason
         label = snap.label.value
 
+    # Gentle beep nudge: only once genuinely off-task, never for thinking.
+    # The judge's verdict wins: no beep while it says studying/thinking, since
+    # briefly leaving the desk or pausing to think is normal focus behaviour.
+    old_nudge = s.nudge
+    judge_ok = bool(s.last_verdict.get("ok"))
+    judge_verdict = s.last_verdict.get("verdict", "")
+    if judge_ok and judge_verdict in ("studying", "thinking") and state_value != "distracted":
+        nudge_kind = None
+    else:
+        nudge_kind = s.judge.window().nudge() if s.judge is not None else None
+        if state_value == "distracted":
+            nudge_kind = nudge_kind or "distracted"
+    if nudge_kind:
+        s.nudge = True
+        s.nudge_kind = nudge_kind
+        if not old_nudge:
+            s.log(t, "nudge", f"Gentle nudge ({nudge_kind})")
+    else:
+        s.nudge = False
+        s.nudge_kind = ""
+
     s.view.jpeg = jpeg
     s.view.width, s.view.height = res.width, res.height
     s.view.eye_points = res.eye_points
@@ -448,6 +471,8 @@ def _state_payload(s, snap=None) -> dict:
         "elapsed": round(s.elapsed(), 1),
         "time_left": s.time_left(),
         "music_prompt": s.music_offered,
+        "nudge": s.nudge,
+        "nudge_kind": s.nudge_kind,
         "focus_streak": s.focus_streak,
     }
 

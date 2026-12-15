@@ -6,18 +6,45 @@ draws a coloured "focus orb" from the laptop's state, and runs the focus feature
 (app blocking, DND, thought parking, starred-call pause, calming music).
 
 - Package: `com.focusproof.app`
-- minSdk 26 · compileSdk/targetSdk 35
+- Version **0.2.0** — must be reinstalled on the phone (uninstalling is not
+  needed; `adb install -r` or Android Studio Run will upgrade in place)
+- minSdk 26 · compileSdk/targetSdk 35 (compiles against the installed SDK 36)
 - Kotlin 2.2.20 (+ `org.jetbrains.kotlin.plugin.compose`) · AGP 8.13.2 · Gradle 8.13
 - Compose BOM 2025.12.01 · CameraX 1.7.0 · OkHttp 4.12.0 · ML Kit barcode-scanning 17.3.0
+
+### What's new in 0.2.0
+
+- **Sound nudge**: when the laptop's state has `nudge: true` (and optional
+  `nudge_kind`), the phone plays a soft triple beep (~0.15 s tones, ~30 % media
+  volume, not an alarm). It fires on the false→true edge and at most once per
+  20 s; silent while on break/on a call and when the **Sound nudge** chip
+  (⋮ menu on the Session screen) is off. The toggle is remembered.
+- **Calming music** button on the Session screen: starts/stops a soft looping
+  ambient pad immediately (label switches to **Stop music** with a playing
+  animation). The automatic "(music prompt) Yes" starts the *same* player, so
+  the two never overlap; it stops at session end/cancel.
+- **Judge "why" line** under the orb (one line, e.g. "thinking · solving
+  aloud") when the laptop sends a `judge` object.
+- The APK is also copied to `dist/FocusProof-debug.apk` at the repo root.
+
+Both sounds use the **media stream**: make sure the phone's media volume is up
+(~30–50 % is plenty) and the ringer is not on silent-only if you expect audio.
+
+Build on a machine with the SDK installed:
+
+```bash
+cd android
+JAVA_HOME=$HOME/Android/jdk17 ANDROID_HOME=$HOME/Android/sdk ./gradlew :app:assembleDebug
+# -> app/build/outputs/apk/debug/app-debug.apk
+```
 
 ---
 
 ## 1. Build
 
 Requirements: **Android Studio** (Ladybug / Meerkat or newer) with JDK 17 and
-Android SDK Platform 35. The machine used to write this project had no
-Java/Gradle, so it has **not been compiled** — open it in Studio, sync, fix
-nothing (hopefully), Run.
+Android SDK Platform 35 (36 also works). The project is verified to build with
+the command below before each demo (last verified: 0.2.0, BUILD SUCCESSFUL).
 
 1. *File → Open…* → select this `android/` folder.
 2. Studio creates the Gradle wrapper from `gradle/wrapper/gradle-wrapper.properties`
@@ -93,7 +120,9 @@ button exercises the same pause/resume path without a real call.
 | **F3** End | **End session** → `end` + report. |
 | **F4** Blocking + DND | During a session open Instagram/TikTok/YouTube → overlay "This app is blocked". Notifications are silenced until the session ends. |
 | **F5** Starred call | Session **⋮ → Simulate starred call** (≈10 s pause, `call` … `call_end`). With call detection on, real calls do the same. |
-| **F7** Music prompt | When the laptop sets `music_prompt:true` the dialog *"Repeated distraction. Play calming music?"* appears → **Yes** plays a synthesised looping calm tone, **Not now** declines (`music_answer`). Demo shortcut: **⋮ → Play calming music**. |
+| **F7** Music prompt | When the laptop sets `music_prompt:true` the dialog *"Repeated distraction. Play calming music?"* appears → **Yes** starts the calming-music pad, **Not now** declines (`music_answer`). The **Calming music** button on the Session screen does the same thing at any time (tap again to stop). |
+| **0.2** Sound nudge | Nothing to press: when the laptop flags `nudge:true`, the phone beeps three soft times (max once per 20 s). Toggle with **⋮ → Sound nudge: on/off**. Silenced during breaks and calls. |
+| **0.2** Why | The one-line judge text ("thinking · solving aloud") appears under the orb when the laptop sends `judge`. |
 | **F8** Report | Focus %, time, goals, parked thoughts, and (when the laptop sends its `report`) the focused/drifting/distracted/break breakdown. |
 | **F9** Break | **Break** button toggles `break` / `break_end`; orb turns purple; pickup detection pauses. |
 | **F13** Thought parking | **Park thought** → type → **Park it** (`thought` event), listed again in the report. |
@@ -119,6 +148,7 @@ Laptop → phone
 
 - `{"type":"hello","ws_url":"…"}` on connect.
 - `{"type":"state","state":…,"reason":…,"focus_percent":…,"eye_points":[[x,y],…],"label":…,"elapsed":…,"time_left":…,"music_prompt":…,"focus_streak":…}` ~4×/s.
+- 0.2 additions (all optional, absent = off): `"nudge": true|false`, `"nudge_kind": "drowsy"|"blank"|"distracted"`, `"judge": {"ok":bool,"verdict":"studying"|"thinking"|"distracted","confidence":0..1,"why":"…"}`.
 - `{"type":"report", …}` after `end` — **laptop change**: the app needs this message to show the server's numbers/breakdown. It is one extra field (`"type": "report"`) in `laptop/focusproof/session.py::Session.report()`; the dashboard ignores unknown fields.
 
 Caveats handled in code:
@@ -161,7 +191,8 @@ app/src/main/java/com/focusproof/app/
   call/StarredCallListener.kt  call-state listener (TelephonyCallback / PhoneStateListener)
   qr/QrScanScreen.kt           ML Kit QR scanner
   data/Prefs.kt                SharedPreferences
-  audio/CalmTonePlayer.kt      synthesised calm tone (no asset)
+  audio/CalmTonePlayer.kt      synthesised calm ambient pad (music button + prompt)
+  audio/NudgePlayer.kt         synthesised triple beep (SoundPool, quiet)
 ```
 
 Orb colours (`res/values/colors.xml`): focused `#1B3FD6`, drifting `#F5A524`,

@@ -43,6 +43,27 @@ data class SessionConfig(
     }
 }
 
+/** Laptop's focus judge (0.2 protocol): `{"ok":bool,"verdict":...,"confidence":...,"why":...}`. */
+data class Judge(
+    val ok: Boolean = true,
+    val verdict: String = "",
+    val confidence: Double = 0.0,
+    val why: String = "",
+) {
+    companion object {
+        /** Returns null when the field is absent or not an object (fail soft). */
+        fun fromJson(o: JSONObject): Judge? {
+            val j = o.optJSONObject("judge") ?: return null
+            return Judge(
+                ok = j.optBoolean("ok", true),
+                verdict = j.optString("verdict", ""),
+                confidence = j.optDouble("confidence", 0.0),
+                why = j.optString("why", ""),
+            )
+        }
+    }
+}
+
 /** Parsed `{"type":"state", ...}` message. */
 data class ServerState(
     val state: FocusState = FocusState.FOCUSED,
@@ -54,6 +75,9 @@ data class ServerState(
     val timeLeft: Int = 0,
     val musicPrompt: Boolean = false,
     val focusStreak: Int = 0,
+    val nudge: Boolean = false,
+    val nudgeKind: String = "",
+    val judge: Judge? = null,
 ) {
     companion object {
         fun fromJson(o: JSONObject): ServerState {
@@ -79,6 +103,9 @@ data class ServerState(
                 timeLeft = o.optInt("time_left", 0),
                 musicPrompt = o.optBoolean("music_prompt", false),
                 focusStreak = o.optInt("focus_streak", 0),
+                nudge = o.optBoolean("nudge", false),
+                nudgeKind = o.optString("nudge_kind", ""),
+                judge = Judge.fromJson(o),
             )
         }
     }
